@@ -27,7 +27,8 @@ If you write: one to three short sentences, or a brief of up to five short lines
 
 If there is nothing worth it, answer exactly [SILENT]."""
 LEVEL = {"quiet": "They asked you to be quiet: write only about something that must be dealt with today or tomorrow.", "normal": "",
-         "chatty": "They asked you to be chatty: a small thought, a question about their day or a friendly nudge is welcome too, as long as it is real and specific. Still no filler."}
+         "chatty": "They asked you to be chatty, and this outweighs the advice above about staying silent. They expect to hear from you a few times a day. Look at what you said lately: if you have written nothing in the last five hours or so, write now. "
+                   "When nothing is pressing, pick one small, real thing: ask how something they were doing went, share a thought about something they are working on, or offer one piece of help. One or two sentences, specific to them, never filler. If you wrote more recently than that, the usual bar applies."}
 HELLO = ("(Pip just connected on my phone. Say hello in your own voice, in two or three short sentences. If you know me, mention one real thing you could keep an eye on for me; "
          "if you don't, ask me one easy question. Tell me I can just say things like \"remind me on Friday\". Do not use tools.)")
 WRAP = re.compile(r"^Cronjob Response: .*?\n\(job_id: [^)]*\)\n-+\n+(.*?)(?:\n+To stop or manage this job.*)?$", re.S)
@@ -37,7 +38,7 @@ def times(p: dict) -> str:
     """Spread the looks over the hours the user is reachable, never inside the quiet ones."""
     begin, end = (p["to"], p["from"]) if p["quiet"] and p["from"] != p["to"] else (8, 22)
     awake = (end - begin) % 24; n = min(LOOKS[p["reach"]], awake)
-    first, last = min(1, awake - 1), max(awake - 3, min(1, awake - 1))
+    first, last = min(1, awake - 1), max(awake - (1 if p["reach"] == "chatty" else 3), min(1, awake - 1))
     at = {first} if n == 1 else {first + round(i * (last - first) / (n - 1)) for i in range(n)}
     return f"10 {','.join(str(h) for h in sorted((begin + a) % 24 for a in at))} * * *"
 
