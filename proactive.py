@@ -35,12 +35,12 @@ def times(p: dict) -> str:
     return f"10 {','.join(str(h) for h in sorted((begin + a) % 24 for a in at))} * * *"
 
 
-def start(p: dict) -> None:
+def start(p: dict, soul: str = "") -> None:
     """Create the check-in, or bring it in line with the user's settings. One they paused stays paused."""
     try:
         from cron.jobs import update_job
         from cron.plugin_api import ensure_named_job
-        prompt = f"{PROMPT}\n\n{LEVEL[p['reach']]}".strip(); when = times(p)
+        prompt = "\n\n".join(x for x in (soul, PROMPT, LEVEL[p["reach"]]) if x); when = times(p)
         job = ensure_named_job(NAME, prompt=prompt, schedule=when, deliver="pip")
         if job.get("prompt") != prompt or job.get("schedule_display") != when:
             update_job(job["id"], {"prompt": prompt, "schedule": when})

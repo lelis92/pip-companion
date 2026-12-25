@@ -30,5 +30,7 @@ def _model() -> str:
     return ""
 
 
-def computer(chosen: object = "") -> str:
-    return (str(chosen or "").strip() or _model() or socket.gethostname())[:40]
+def computer(chosen: object = "", profile: str = "default") -> str:
+    """A machine can hold several agents; any but the main one is named too."""
+    name = (str(chosen or "").strip() or _model() or socket.gethostname())[:40]
+    return name if profile in ("", "default") else f"{name}, {profile}"[:60]

@@ -1,9 +1,10 @@
 """The live connection between Hermes and the phone."""
 import asyncio, base64, logging, mimetypes, os, random, time, uuid
+from dataclasses import replace
 from pathlib import Path
 import aiohttp
 from hermes_sdk.platform import ApprovalCard, Attachment, ChatInfo, ClarifyCard, Inbound, Media, Outbound, Receipt
-from . import cards, naming, proactive, relay
+from . import cards, naming, proactive, relay, soul
 from .seal import Channel, unb64
 from .store import Store
 
@@ -23,7 +24,8 @@ def deliver(store: Store, m: Outbound) -> Receipt:
     if not dev:
         return Receipt(success=False, error="No phone is paired with Pip", permanent=True)
     ch, url, mid = Channel(unb64(dev["secret"])), dev["relay"], uuid.uuid4().hex
-    body = {"k": "say", "text": proactive.unwrap(m.text), "at": int(time.time() * 1000), "first": m.origin is not None}
+    mood, words = soul.feel(proactive.unwrap(m.text))
+    body = {"k": "say", "text": words, "at": int(time.time() * 1000), "first": m.origin is not None} | ({"mood": mood} if mood else {})
     try:
         p = m.payload
         if isinstance(p, ApprovalCard):
@@ -186,16 +188,16 @@ class PipAdapter:
             await asyncio.to_thread(self._tell, {"k": "settled", "ref": b.get("ref"), "ok": ok, "value": b.get("value")})
         elif kind == "app":
             first = self.store.app() == 0; self.store.save_app(int(b["v"]))
-            await asyncio.to_thread(self._tell, {"k": "host", "name": naming.computer(self.store.name)})
+            await asyncio.to_thread(self._tell, {"k": "host", "name": naming.computer(self.store.name, self.services.profiles.active)})
             await asyncio.to_thread(self._tell, {"k": "prefs"} | self.store.prefs())
             if self.services.settings.get("proactive", True):
-                await asyncio.to_thread(proactive.start, self.store.prefs())
+                await asyncio.to_thread(self._look)
             if first:
-                await self.dispatch(Inbound(chat_id=CHAT, user_id=USER, text=proactive.HELLO, message_id=mid, user_name="Owner", media=(), kind="text"))
+                await self._hear(Inbound(chat_id=CHAT, user_id=USER, text=proactive.HELLO, message_id=mid, user_name="Owner", media=(), kind="text"))
         elif kind == "prefs":
-            p = await asyncio.to_thread(self.store.save_prefs, b)
+            await asyncio.to_thread(self.store.save_prefs, b)
             if self.services.settings.get("proactive", True):
-                await asyncio.to_thread(proactive.start, p)
+                await asyncio.to_thread(self._look)
         elif kind == "act":
             card = self.store.cards().get(str(b.get("card")), str(b.get("title", "a card"))[:120])
             lines = [f"I answered your card: {str(b.get('label', ''))[:200]}"]
@@ -204,13 +206,20 @@ class PipAdapter:
             if isinstance(b.get("ticked"), list):
                 lines.append("Ticked: " + (", ".join(str(x)[:120] for x in b["ticked"][:30]) or "nothing"))
             lines.append("The card said:\n" + "\n".join("> " + x for x in card.splitlines()))
-            await self.dispatch(Inbound(chat_id=CHAT, user_id=USER, text="\n".join(lines), message_id=mid, user_name="Owner", media=(), kind="text"))
+            await self._hear(Inbound(chat_id=CHAT, user_id=USER, text="\n".join(lines), message_id=mid, user_name="Owner", media=(), kind="text"))
         elif kind == "say":
             files = tuple(a for f in b.get("files", [])[:10] if (a := self._file(f)))
             voice = bool(files) and all(a.mime_type.startswith("audio/") for a in files)
             text = str(b.get("text", ""))[:60_000]
             kind = "voice" if voice else "photo" if files and files[0].mime_type.startswith("image/") else "document" if files else "command" if text.startswith("/") else "text"
-            await self.dispatch(Inbound(chat_id=CHAT, user_id=USER, text=text, message_id=mid, user_name="Owner", media=files, kind=kind))
+            await self._hear(Inbound(chat_id=CHAT, user_id=USER, text=text, message_id=mid, user_name="Owner", media=files, kind=kind))
+
+    async def _hear(self, m: Inbound) -> None:
+        """Hand a message to the agent, together with who it is when it answers here."""
+        await self.dispatch(replace(m, channel_prompt=await asyncio.to_thread(soul.prompt, self.store.dir, self.store.prefs())))
+
+    def _look(self) -> None:
+        proactive.start(self.store.prefs(), soul.prompt(self.store.dir, self.store.prefs(), face=False))
 
     def _file(self, f: dict) -> Attachment | None:
         got = self.parts.pop(str(f.get("f")), None)
@@ -259,7 +268,8 @@ class PipAdapter:
         return await asyncio.to_thread(deliver, self.store, m)
 
     async def edit(self, chat_id: str, message_id: str, text: str, *, final: bool) -> Receipt:
-        body = {"k": "edit", "of": message_id, "text": text, "final": final}
+        mood, text = soul.feel(text)
+        body = {"k": "edit", "of": message_id, "text": text, "final": final} | ({"mood": mood} if mood else {})
         if not final:
             await self._live(body)
             return Receipt(success=True, message_id=message_id)

@@ -39,7 +39,7 @@ class Phone:
 
 async def flow(monkeypatch):
     folder = Path(tempfile.mkdtemp()); got = []
-    store = Store(folder); ad = PipAdapter(types.SimpleNamespace(data_dir=folder, settings=types.SimpleNamespace(get=lambda *a: False)))
+    store = Store(folder); ad = PipAdapter(types.SimpleNamespace(data_dir=folder, settings=types.SimpleNamespace(get=lambda *a: False), profiles=types.SimpleNamespace(active="default")))
     async def dispatch(m): got.append(m)
     async def nop(*a, **k): pass
     await ad.connect(dispatch, report_failure=nop, is_reconnect=False, report_status=nop)
@@ -56,6 +56,7 @@ async def flow(monkeypatch):
     for _ in range(60):
         if len(got) >= 2: break
         await asyncio.sleep(.25)
+    assert all("you are Pip" in m.channel_prompt for m in got)
     assert [m.kind for m in got] == ["text", "voice"] and Path(got[1].media[0].path).read_bytes() == raw
     r = await ad.send(Outbound(chat_id="owner", text="Hello æøå")); b = await main.get("say")
     assert r.success and b["text"] == "Hello æøå" and b["id"] == r.message_id
@@ -108,3 +109,12 @@ def test_times_stay_out_of_quiet_hours():
                 hours = [int(h) for h in proactive.times({"reach": reach, "quiet": True, "from": a, "to": b}).split()[1].split(",")]
                 assert hours and (a == b or all((h - a) % 24 >= (b - a) % 24 for h in hours)), (reach, a, b, hours)
     assert proactive.times({"reach": "normal", "quiet": True, "from": 22, "to": 8}) == "10 9,14,19 * * *"
+
+
+def test_soul(tmp_path):
+    from pipc import soul
+    assert soul.feel("[[curious]] Is it?") == ("curious", "Is it?") and soul.feel("[[cur") == ("", "") and soul.feel("[") == ("", "")
+    assert soul.feel("Plain [[wiki]] text") == ("", "Plain [[wiki]] text") and soul.feel("One. [[sad]] Two.") == ("", "One. Two.")
+    p = Store(tmp_path).save_prefs({"temper": "dry"}); assert p["own"] and "Deadpan" in soul.prompt(tmp_path, p)
+    soul.remember(tmp_path, "call me  Sam"); assert soul.prompt(tmp_path, p).count("- call me Sam") == 1
+    assert "Pip" not in soul.prompt(tmp_path, p | {"own": False})
