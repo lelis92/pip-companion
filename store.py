@@ -1,0 +1,71 @@
+"""The paired phone and any open invitation, kept in the plugin's own folder and readable by the owner only."""
+import json, os, time
+from pathlib import Path
+
+INVITE_SECONDS = 15 * 60
+
+
+class Store:
+    def __init__(self, folder: Path) -> None:
+        self.dir = Path(folder)
+
+    def _read(self, name: str) -> dict | None:
+        try:
+            return json.loads((self.dir / name).read_text())
+        except (OSError, ValueError):
+            return None
+
+    def _write(self, name: str, data: dict) -> None:
+        self.dir.mkdir(parents=True, exist_ok=True)
+        tmp = self.dir / f".{name}.{os.getpid()}"
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            json.dump(data, f)
+        os.replace(tmp, self.dir / name)
+
+    def _drop(self, name: str) -> None:
+        (self.dir / name).unlink(missing_ok=True)
+
+    def device(self) -> dict | None:
+        return self._read("device.json")
+
+    def save_device(self, d: dict) -> None:
+        self._write("device.json", d)
+
+    def forget(self) -> None:
+        for name in ("device.json", "seen.json", "app.json", "cards.json"):
+            self._drop(name)
+
+    def app(self) -> int:
+        """The version of the phone app; 0 before it has said so."""
+        return int((self._read("app.json") or {}).get("v", 0))
+
+    def save_app(self, v: int) -> None:
+        self._write("app.json", {"v": v})
+
+    def cards(self) -> dict[str, str]:
+        return self._read("cards.json") or {}
+
+    def save_card(self, mid: str, words: str) -> None:
+        self._write("cards.json", dict([*self.cards().items(), (mid, words)][-60:]))
+
+    def invite(self) -> dict | None:
+        d = self._read("invite.json")
+        if d and time.time() - d["at"] > INVITE_SECONDS:
+            self._drop("invite.json"); return None
+        return d
+
+    def save_invite(self, d: dict) -> None:
+        self._write("invite.json", d)
+
+    def claim_invite(self) -> bool:
+        """Only one process may finish an invitation."""
+        try:
+            os.rename(self.dir / "invite.json", self.dir / ".claimed"); self._drop(".claimed"); return True
+        except OSError:
+            return False
+
+    def seen(self) -> list[str]:
+        return (self._read("seen.json") or {}).get("ids", [])
+
+    def save_seen(self, ids: list[str]) -> None:
+        self._write("seen.json", {"ids": ids[-400:]})
