@@ -11,7 +11,7 @@ Open the link on the phone that has Pip installed. It works once, for 15 minutes
     hermes plugins install lelis92/pip-companion --enable
     hermes pip connect
 
-If the agent does not know Pip yet, start a new conversation and ask again.
+The Hermes gateway has to be running (`hermes gateway status`), because it is what answers in Pip. If the phone is connected but nobody answers, restart it. If the agent does not know Pip yet, start a new conversation and ask again.
 
 ## What it does
 
