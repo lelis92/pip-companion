@@ -118,3 +118,12 @@ def test_soul(tmp_path):
     p = Store(tmp_path).save_prefs({"temper": "dry"}); assert p["own"] and "Deadpan" in soul.prompt(tmp_path, p)
     soul.remember(tmp_path, "call me  Sam"); assert soul.prompt(tmp_path, p).count("- call me Sam") == 1
     assert "Pip" not in soul.prompt(tmp_path, p | {"own": False})
+
+
+def test_watch(tmp_path):
+    s = Store(tmp_path); a, b = s.follow("Nora  answers about the boat", "2027-01-14"), s.follow("The tax letter")
+    assert (a["id"], b["id"], a["text"]) == (1, 2, "Nora answers about the boat")
+    assert s.change(2, due="2027-02-01") and s.watch()["items"][1]["due"] == "2027-02-01" and s.watch()["items"][1]["text"] == "The tax letter"
+    assert s.change(1, drop=True) and not s.change(1, drop=True) and [i["id"] for i in s.watch()["items"]] == [2]
+    for i in range(30): s.said(f"Line {i}")
+    assert len(s.watch()["said"]) == 25 and s.follow("Next")["id"] == 3

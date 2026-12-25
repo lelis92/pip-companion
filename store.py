@@ -34,7 +34,7 @@ class Store:
         self._write("device.json", d)
 
     def forget(self) -> None:
-        for name in ("device.json", "seen.json", "app.json", "cards.json", "prefs.json"):
+        for name in ("device.json", "seen.json", "app.json", "cards.json", "prefs.json", "watch.json"):
             self._drop(name)
 
     def app(self) -> int:
@@ -62,6 +62,31 @@ class Store:
                 new[k] = p[k]
         self._write("prefs.json", new)
         return new
+
+    def watch(self) -> dict:
+        """What Pip is following for its person, and what it said lately without being asked."""
+        return {"next": 1, "items": [], "said": []} | (self._read("watch.json") or {})
+
+    def follow(self, text: str, due: str = "") -> dict:
+        w = self.watch(); item = {"id": w["next"], "text": " ".join(text.split())[:300], "due": due, "since": time.strftime("%Y-%m-%d")}
+        w["items"] = [*w["items"], item][-40:]; w["next"] += 1
+        self._write("watch.json", w)
+        return item
+
+    def change(self, n: int, text: str = "", due: str = "", drop: bool = False) -> bool:
+        w = self.watch(); hit = [i for i in w["items"] if i["id"] == n]
+        for i in hit:
+            if drop:
+                w["items"].remove(i)
+            else:
+                i["text"] = " ".join(text.split())[:300] or i["text"]; i["due"] = due or i["due"]
+        if hit:
+            self._write("watch.json", w)
+        return bool(hit)
+
+    def said(self, text: str) -> None:
+        w = self.watch(); w["said"] = [*w["said"], {"at": time.strftime("%Y-%m-%d %H:%M"), "text": " ".join(text.split())[:200]}][-25:]
+        self._write("watch.json", w)
 
     def cards(self) -> dict[str, str]:
         return self._read("cards.json") or {}

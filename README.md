@@ -19,6 +19,17 @@ If the agent does not know Pip yet, start a new conversation and ask again.
 - **Cards.** 142 kinds, from train tickets to dentist appointments, each with its own moving picture. The agent can also draw new ones. Spending, sending, deleting and publishing take a held press.
 - **Writes first.** The agent looks in quietly a few times a day and writes only when something is worth it. Choose Quiet, Normal or Chatty and your quiet hours in the app, or just tell it. Turn it off with `hermes config set plugins.entries.pip-companion.settings.proactive false` before connecting, or pause the job "Pip checks in". For anything specific, just say it: "remind me on Friday", "every Monday, ask me how the running went".
 
+## Which AI
+
+Pip thinks with whatever model your Hermes uses; `hermes model` changes it.
+
+- **ChatGPT:** sign in with `hermes auth add openai-codex`, then pick the model with `hermes model`. It uses your ChatGPT plan's allowance.
+- **Claude:** use an Anthropic API key, billed by use. Anthropic does not let other apps offer Claude sign-in.
+
+What Pip knows about you is kept by Hermes on your computer: its memory, your past conversations with it and the accounts you connected. The relevant parts go to the model you chose. Memories inside the ChatGPT or Claude apps stay there; Pip cannot see them.
+
+Between conversations Pip keeps a short list of what it is following for you. Ask "what are you keeping an eye on?" to see or change it.
+
 ## Personality
 
 In the app the agent is Pip, with a personality of its own: the same memory, tools and rules as your agent, another name and voice. Pick a temperament in the app, or tell Pip how to be and it will remember. The full text is `SOUL.md` in the plugin's data folder; rewrite it as you like. To hear your agent's usual self instead, choose "My agent" in the app.

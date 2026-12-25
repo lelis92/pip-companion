@@ -24,7 +24,7 @@ def deliver(store: Store, m: Outbound) -> Receipt:
     if not dev:
         return Receipt(success=False, error="No phone is paired with Pip", permanent=True)
     ch, url, mid = Channel(unb64(dev["secret"])), dev["relay"], uuid.uuid4().hex
-    mood, words = soul.feel(proactive.unwrap(m.text))
+    plain = proactive.unwrap(m.text); mood, words = soul.feel(plain)
     body = {"k": "say", "text": words, "at": int(time.time() * 1000), "first": m.origin is not None} | ({"mood": mood} if mood else {})
     try:
         p = m.payload
@@ -48,6 +48,8 @@ def deliver(store: Store, m: Outbound) -> Receipt:
         relay.put(url, ch, body, push=not m.interim, mid=mid)
     except (relay.RelayError, OSError) as e:
         return _receipt(e)
+    if plain != m.text:  # it came from a schedule, so Pip spoke first
+        store.said(words)
     return Receipt(success=True, message_id=mid)
 
 
@@ -65,6 +67,7 @@ def show_card(store: Store, card: dict) -> Receipt:
         relay.put(dev["relay"], Channel(unb64(dev["secret"])), body, push=True, mid=mid)
     except relay.RelayError as e:
         return _receipt(e)
+    store.said("Card: " + words)
     return Receipt(success=True, message_id=mid)
 
 
