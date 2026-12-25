@@ -96,6 +96,8 @@ def pip_card(call: ToolCall, kind: str, title: str, subtitle: str = "", body: st
     r = show_card(_store(call.services), card)
     if not r.success:
         return f"The card was not sent: {r.error}"
+    if r.error:
+        return r.error
     waits = card["actions"] or card["layout"] == "choose"
     return "The card is on the phone. " + ("The answer will arrive as a message from the user. Do not act on it before then, and do not repeat the card in words." if waits else "Do not repeat it in words.")
 

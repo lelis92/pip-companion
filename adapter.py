@@ -10,6 +10,7 @@ from .store import Store
 
 log = logging.getLogger(__name__)
 CHAT = USER = "owner"
+WAITING = "The card could not leave from here yet. It is saved and goes out by itself as soon as the line is back, so do not send it again. Say that it may take a moment."
 PART, MAX_FILE = 330_000, 15_000_000
 
 
@@ -64,17 +65,17 @@ def show_card(store: Store, card: dict) -> Receipt:
         body = {"k": "say", "text": words + (f"\n\nReply with: {', '.join(options)}" if options else ""), "at": body["at"]}
     store.save_card(mid, words)
     try:
-        relay.put(dev["relay"], Channel(unb64(dev["secret"])), body, push=True, mid=mid)
+        gone = relay.send(store, body, push=True, mid=mid)
     except relay.RelayError as e:
         return _receipt(e)
     store.said("Card: " + words)
-    return Receipt(success=True, message_id=mid)
+    return Receipt(success=True, message_id=mid, error=None if gone else WAITING)
 
 
 def show_prefs(store: Store) -> None:
     """Let the phone's settings follow a change made in conversation."""
-    if dev := store.device():
-        relay.put(dev["relay"], Channel(unb64(dev["secret"])), {"k": "prefs"} | store.prefs())
+    if store.device():
+        relay.send(store, {"k": "prefs"} | store.prefs(), patience=0)
 
 
 class PipAdapter:
@@ -159,6 +160,7 @@ class PipAdapter:
                         return await ws.close()
                 except relay.RelayError:
                     pass
+            await asyncio.to_thread(relay.send_left, self.store)
             if n % 12 == 0:
                 if time.monotonic() - self.heard > 70:
                     return await ws.close()

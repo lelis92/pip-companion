@@ -23,7 +23,7 @@ def call(relay: str, ch: Channel, act: str, body: dict | None = None, *, short: 
     except urllib.error.HTTPError as e:
         raise RelayError(e.code, e.reason) from None
     except (OSError, ValueError) as e:
-        raise RelayError(0, type(e).__name__) from None
+        raise RelayError(0, f"{type(e).__name__}: {getattr(e, 'reason', '') or e}"[:200]) from None
 
 
 def put(relay: str, ch: Channel, body: dict, *, push: bool = False, mid: str | None = None, short: bool = False) -> str:
@@ -41,6 +41,43 @@ def put(relay: str, ch: Channel, body: dict, *, push: bool = False, mid: str | N
                 raise
             time.sleep(wait)
     raise AssertionError
+
+
+def send(store: Store, body: dict, *, push: bool = False, mid: str | None = None, patience: float = 8) -> bool:
+    """Send from wherever this runs. Tools may run in a process without network access, so what cannot leave from here is handed to the part that holds the line.
+    True when it is on its way, False when it is still waiting for that."""
+    dev = store.device()
+    if not dev:
+        raise RelayError(0, "no phone is connected")
+    mid = mid or uuid.uuid4().hex
+    try:
+        put(dev["relay"], Channel(unb64(dev["secret"])), body, push=push, mid=mid); return True
+    except RelayError as e:
+        if e.status in (403, 507):
+            raise
+        log.warning("Pip: handing a message over (%s)", e)
+    store.leave(mid, {"body": body, "push": push, "at": time.time()})
+    end = time.monotonic() + patience
+    while time.monotonic() < end:
+        time.sleep(.5)
+        if mid not in store.left():
+            return True
+    return False
+
+
+def send_left(store: Store) -> None:
+    """Send what other processes could not. Called by the part that holds the line."""
+    for mid, m in store.left().items():
+        dev = store.device()
+        if not dev:
+            return
+        if time.time() - m["at"] < 86400:
+            try:
+                put(dev["relay"], Channel(unb64(dev["secret"])), m["body"], push=m["push"], mid=mid)
+            except RelayError as e:
+                if e.status not in (403, 507):
+                    return
+        store.unleave(mid)
 
 
 def invite(store: Store, relay: str) -> str:

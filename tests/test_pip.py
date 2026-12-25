@@ -158,3 +158,41 @@ def test_a_reloaded_add_on_keeps_its_phone(tmp_path, monkeypatch):
             with pytest.raises(asyncio.TimeoutError): await ad._frame(None, {"t": "msg", "id": "x", "n": 1, "c": ""})
     asyncio.run(go())
     assert told[0] == {"k": "host", "name": "Desk"} and len(looked) == 2 and [m.text for m in got][-1] == "hi" and failed == [True] and "x" not in ad.store.seen()
+
+
+def test_a_check_in_starts_from_what_is_true_now(tmp_path):
+    """Pip once told his person an old version number, and took the agent's suggestion for their plan."""
+    import sqlite3, time
+    from pipc import proactive, recent, soul
+    db = tmp_path / "state.db"; con = sqlite3.connect(db)
+    con.executescript("CREATE TABLE sessions (id TEXT, title TEXT, source TEXT); CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT, timestamp REAL, active INTEGER DEFAULT 1, _compressed_summary INTEGER DEFAULT 0);")
+    con.executemany("INSERT INTO sessions VALUES (?,?,?)", [("a", "Lamp", "local"), ("b", "Job", "cron")]); now = time.time()
+    for i, (s, r, c) in enumerate([("a", "user", "which version?"), ("a", "assistant", "Version 1, send it to your sister"), ("a", "user", "and now?"), ("a", "assistant", "working on it"), ("a", "assistant", "Version 2 is out"),
+                                   ("a", "user", "[IMPORTANT: Background process done]"), ("a", "user", '\0json:[{"type": "text", "text": "nice"}]'), ("b", "user", "secret job")]):
+        con.execute("INSERT INTO messages (session_id, role, content, timestamp) VALUES (?,?,?,?)", (s, r, c, now + i))
+    con.commit(); con.close(); out = recent.conversations(db)
+    assert out.index("Version 1") < out.index("Version 2") < out.index("THEY SAID: nice") and "AGENT SAID: Version 1, send it" in out
+    con = sqlite3.connect(db); con.executemany("INSERT INTO messages (session_id, role, content, timestamp) VALUES ('a',?,?,?)", [("user", '[Replying to: "Version 9"] is it worth it?', now + 20), ("assistant", "Yes, it is", now + 21), ("user", "[IMPORTANT: Background process done]", now + 22), ("assistant", "The job finished", now + 23)]); con.commit(); con.close()
+    later = recent.conversations(db); assert "THEY SAID: is it worth it?" in later and "Version 9" not in later and later.index("Yes, it is") < later.index("The job finished"), "an answer is never lost behind a program's note"
+    assert not any(x in out for x in ("working on it", "Background", "secret job")) and recent.conversations(tmp_path / "none.db") == ""
+    s = Store(tmp_path); s.follow("a parcel"); w = s.watch(); w["items"][0]["from"] = "ANNA"; s._write("watch.json", w)
+    look = proactive.watch(s, "look", latest=out); assert "PASSED ON BY ANNA: a parcel" in look and "Version 2" in look and "Version" not in proactive.watch(s, "list")
+    # an untouched soul is brought up to date and keeps the wishes; one its owner rewrote is left alone
+    n, digest = soul.SHIPPED[0]; soul.path(tmp_path).write_text(soul.SOUL + "- call me Sam\n"); assert soul.read(tmp_path).endswith("- call me Sam\n")
+    soul.path(tmp_path).write_text("# Mine\n"); assert soul.read(tmp_path) == "# Mine\n"
+
+
+def test_a_card_leaves_from_a_process_without_network(tmp_path, monkeypatch):
+    """Tools can run where the network is closed. The card then goes out through the part that holds the line, once."""
+    import time
+    from pipc import relay, seal
+    s = Store(tmp_path); s.save_device({"secret": seal.b64(os.urandom(32)), "relay": "x", "phone": "P", "at": 0}); up, went = [False], []
+    def call(url, ch, act, body=None, **k):
+        if not up[0]: raise relay.RelayError(0, "URLError: closed")
+        went.append(body["id"]); return {"t": "ok"}
+    monkeypatch.setattr(relay, "call", call); monkeypatch.setattr(relay.time, "sleep", lambda n: None)
+    assert relay.send(s, {"k": "card"}, mid="m1", patience=0) is False and list(s.left()) == ["m1"]
+    relay.send_left(s); assert list(s.left()) == ["m1"], "it waits while the line is down"
+    up[0] = True; relay.send_left(s); relay.send_left(s); assert went == ["m1"] and not s.left()
+    s.leave("old", {"body": {}, "push": False, "at": time.time() - 90000}); relay.send_left(s); assert went == ["m1"] and not s.left()
+    s.leave("m2", {"body": {}, "push": False, "at": time.time()}); s.forget(); assert not s.left()

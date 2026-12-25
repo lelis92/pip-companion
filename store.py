@@ -19,7 +19,7 @@ class Store:
 
     def _write(self, name: str, data: dict) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
-        tmp = self.dir / f".{name}.{os.getpid()}"
+        tmp = self.dir / f".{name.replace('/', '-')}.{os.getpid()}"
         with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
             json.dump(data, f)
         os.replace(tmp, self.dir / name)
@@ -36,6 +36,8 @@ class Store:
     def forget(self) -> None:
         for name in ("device.json", "seen.json", "app.json", "cards.json", "prefs.json", "watch.json"):
             self._drop(name)
+        for mid in self.left():
+            self.unleave(mid)
 
     def app(self) -> int:
         """The version of the phone app; 0 before it has said so."""
@@ -93,6 +95,17 @@ class Store:
 
     def save_card(self, mid: str, words: str) -> None:
         self._write("cards.json", dict([*self.cards().items(), (mid, words)][-60:]))
+
+    def leave(self, mid: str, m: dict) -> None:
+        """One file per message, so that two processes never overwrite each other."""
+        (self.dir / "outbox").mkdir(parents=True, exist_ok=True, mode=0o700)
+        self._write(f"outbox/{mid}.json", m)
+
+    def left(self) -> dict[str, dict]:
+        return {p.stem: m for p in sorted((self.dir / "outbox").glob("*.json"), key=lambda p: p.name) if (m := self._read(f"outbox/{p.name}"))}
+
+    def unleave(self, mid: str) -> None:
+        self._drop(f"outbox/{mid}.json")
 
     def invite(self) -> dict | None:
         d = self._read("invite.json")
