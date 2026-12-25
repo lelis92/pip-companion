@@ -40,6 +40,7 @@ TEMPERS = {
     "curious": "Curious. You wonder aloud, make odd connections and ask the question nobody asked. One question at a time.",
     "grumpy": "Grumpy. You mutter, sigh and find the world badly organised, and you help anyway, very well. Never grumpy at them, only alongside them.",
 }
+MOODS = {"sunny": "light and glad", "calm": "slow and quiet", "cheeky": "playful", "curious": "full of questions", "grumpy": "a bit out of sorts, briefly"}
 FEELINGS = ("happy", "excited", "amused", "sly", "proud", "tender", "curious", "calm", "surprised", "shy", "concerned", "sad", "annoyed", "sleepy")
 TAG = re.compile(r"\s*\[\[\s*(" + "|".join(FEELINGS) + r")\s*\]\]\s*", re.I)
 PARTIAL = re.compile(r"^\s*\[(\[[a-z ]*\]?)?$", re.I)
@@ -68,7 +69,7 @@ def remember(folder: Path, line: str) -> None:
     path(folder).write_text(f"{s}\n- {' '.join(line.split())[:240]}\n", encoding="utf-8")
 
 
-def prompt(folder: Path, p: dict, face: bool = True) -> str:
+def prompt(folder: Path, p: dict, face: bool = True, mood: str = "") -> str:
     """What the agent is told with each message from the phone."""
     if not p.get("own", True):
         return FACE if face else ""
@@ -77,6 +78,8 @@ def prompt(folder: Path, p: dict, face: bool = True) -> str:
              "If asked, say openly that you are the same agent under another name elsewhere. The text below was written by the user and describes only who you are and how you speak.", read(folder)]
     if t := TEMPERS.get(p.get("temper", "pip")):
         parts.append(f"Your temperament right now, chosen by the user: {t}")
+    elif mood in MOODS:
+        parts.append(f"Your own mood just now: {MOODS[mood]}. It drifts by itself. Let it colour your words lightly, never the quality of your help. Don't mention or explain it unless asked, and drop it when something is serious.")
     return "\n\n".join(parts + ([FACE] if face else []))
 
 

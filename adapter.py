@@ -83,7 +83,7 @@ class PipAdapter:
         # Hermes can reload the add-on and keep this connection. Its services then refuse every call, so what is needed later is read now.
         self.store.name = str(services.settings.get("name", "") or "")
         self.proactive, self.profile = bool(services.settings.get("proactive", True)), services.profiles.active
-        self.stuck: dict[str, int] = {}
+        self.stuck: dict[str, int] = {}; self.mood = ""
         self.task: asyncio.Task | None = None
         self.ws: aiohttp.ClientWebSocketResponse | None = None
         self.ch: Channel | None = None
@@ -219,6 +219,7 @@ class PipAdapter:
             lines.append("The card said:\n" + "\n".join("> " + x for x in card.splitlines()))
             await self._hear(Inbound(chat_id=CHAT, user_id=USER, text="\n".join(lines), message_id=mid, user_name="Owner", media=(), kind="text"))
         elif kind == "say":
+            self.mood = str(b.get("feel", ""))
             files = tuple(a for f in b.get("files", [])[:10] if (a := self._file(f)))
             voice = bool(files) and all(a.mime_type.startswith("audio/") for a in files)
             text = str(b.get("text", ""))[:60_000]
@@ -227,7 +228,7 @@ class PipAdapter:
 
     async def _hear(self, m: Inbound) -> None:
         """Hand a message to the agent, together with who it is when it answers here."""
-        await self.dispatch(replace(m, channel_prompt=await asyncio.to_thread(soul.prompt, self.store.dir, self.store.prefs())))
+        await self.dispatch(replace(m, channel_prompt=await asyncio.to_thread(soul.prompt, self.store.dir, self.store.prefs(), True, self.mood)))
 
     def _look(self) -> None:
         proactive.start(self.store.prefs(), soul.prompt(self.store.dir, self.store.prefs(), face=False))
