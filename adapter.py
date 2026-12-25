@@ -105,6 +105,8 @@ class PipAdapter:
         return ChatInfo("Pip", "dm")
 
     async def _run(self) -> None:
+        if self.proactive and self.store.device():
+            await asyncio.to_thread(self._look)  # an update or a changed setting reaches the check-in now, not when the phone next reports
         wait = 1.0
         while True:
             dev = self.store.device()
