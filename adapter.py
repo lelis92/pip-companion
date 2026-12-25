@@ -80,7 +80,10 @@ def show_prefs(store: Store) -> None:
 class PipAdapter:
     def __init__(self, services) -> None:
         self.services, self.store = services, Store(services.data_dir)
+        # Hermes can reload the add-on and keep this connection. Its services then refuse every call, so what is needed later is read now.
         self.store.name = str(services.settings.get("name", "") or "")
+        self.proactive, self.profile = bool(services.settings.get("proactive", True)), services.profiles.active
+        self.stuck: dict[str, int] = {}
         self.task: asyncio.Task | None = None
         self.ws: aiohttp.ClientWebSocketResponse | None = None
         self.ch: Channel | None = None
@@ -88,7 +91,7 @@ class PipAdapter:
         self.parts: dict[str, dict[int, bytes]] = {}
 
     async def connect(self, dispatch, *, report_failure, is_reconnect: bool, report_status) -> bool:
-        self.dispatch, self.status = dispatch, report_status
+        self.dispatch, self.status, self.failed = dispatch, report_status, report_failure
         self.task = asyncio.create_task(self._run())
         return True
 
@@ -173,8 +176,13 @@ class PipAdapter:
             if body:
                 try:
                     await self._take(m["id"], body)
-                except RuntimeError:
-                    raise asyncio.TimeoutError from None  # the gateway closed; the relay keeps the message
+                except RuntimeError as e:
+                    # usually the gateway closing; the relay keeps the message. If it goes on, this connection is worn out and Hermes must make a new one.
+                    n = self.stuck[m["id"]] = self.stuck.get(m["id"], 0) + 1
+                    log.warning("Pip: a message has to wait (%s, try %s)", e, n, exc_info=n == 3)
+                    if n == 3:
+                        await self.failed("Pip needs a fresh connection to Hermes", retryable=True)
+                    raise asyncio.TimeoutError from None
                 except Exception:
                     log.exception("Pip: could not handle a message")
             self.store.save_seen([*seen, m["id"]])
@@ -191,15 +199,15 @@ class PipAdapter:
             await asyncio.to_thread(self._tell, {"k": "settled", "ref": b.get("ref"), "ok": ok, "value": b.get("value")})
         elif kind == "app":
             first = self.store.app() == 0; self.store.save_app(int(b["v"]))
-            await asyncio.to_thread(self._tell, {"k": "host", "name": naming.computer(self.store.name, self.services.profiles.active)})
+            await asyncio.to_thread(self._tell, {"k": "host", "name": naming.computer(self.store.name, self.profile)})
             await asyncio.to_thread(self._tell, {"k": "prefs"} | self.store.prefs())
-            if self.services.settings.get("proactive", True):
+            if self.proactive:
                 await asyncio.to_thread(self._look)
             if first:
                 await self._hear(Inbound(chat_id=CHAT, user_id=USER, text=proactive.HELLO, message_id=mid, user_name="Owner", media=(), kind="text"))
         elif kind == "prefs":
             await asyncio.to_thread(self.store.save_prefs, b)
-            if self.services.settings.get("proactive", True):
+            if self.proactive:
                 await asyncio.to_thread(self._look)
         elif kind == "act":
             card = self.store.cards().get(str(b.get("card")), str(b.get("title", "a card"))[:120])

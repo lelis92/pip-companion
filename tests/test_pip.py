@@ -127,3 +127,32 @@ def test_watch(tmp_path):
     assert s.change(1, drop=True) and not s.change(1, drop=True) and [i["id"] for i in s.watch()["items"]] == [2]
     for i in range(30): s.said(f"Line {i}")
     assert len(s.watch()["said"]) == 25 and s.follow("Next")["id"] == 3
+
+
+def test_a_reloaded_add_on_keeps_its_phone(tmp_path, monkeypatch):
+    """Hermes may reload the add-on without rebuilding the connection; its services then refuse every call."""
+    live = [True]
+    class Settings:
+        def get(self, k, d=None):
+            if not live[0]: raise RuntimeError("no longer active")
+            return {"name": "Desk"}.get(k, d)
+    class Services:
+        data_dir = tmp_path; settings = Settings()
+        @property
+        def profiles(self):
+            if not live[0]: raise RuntimeError("no longer active")
+            return types.SimpleNamespace(active="default")
+    from pipc import adapter
+    looked, told, got, failed = [], [], [], []
+    monkeypatch.setattr(adapter.proactive, "start", lambda *a: looked.append(a)); ad = PipAdapter(Services()); monkeypatch.setattr(ad, "_tell", lambda b, push=False: told.append(b))
+    async def go():
+        async def hear(m): got.append(m)
+        async def fail(why, *, retryable): failed.append(retryable)
+        ad.dispatch, ad.failed = hear, fail; live[0] = False
+        await ad._take("a", {"k": "app", "v": 9}); await ad._take("b", {"k": "prefs", "temper": "dry"}); await ad._take("c", {"k": "say", "text": "hi"})
+        async def broken(*a): raise RuntimeError("gone")
+        ad._take, ad.ch = broken, types.SimpleNamespace(open=lambda *a: {"k": "say"})
+        for _ in range(4):
+            with pytest.raises(asyncio.TimeoutError): await ad._frame(None, {"t": "msg", "id": "x", "n": 1, "c": ""})
+    asyncio.run(go())
+    assert told[0] == {"k": "host", "name": "Desk"} and len(looked) == 2 and [m.text for m in got][-1] == "hi" and failed == [True] and "x" not in ad.store.seen()
