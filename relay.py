@@ -1,5 +1,6 @@
 """Plain calls to the relay, and the pairing that runs over them."""
-import json, logging, os, socket, time, urllib.error, urllib.request, uuid
+import json, logging, os, time, urllib.error, urllib.request, uuid
+from . import naming
 from .seal import Channel, agree, b64, keypair, unb64
 from .store import Store
 
@@ -70,6 +71,6 @@ def try_finish(store: Store) -> dict | None:
         call(relay, main, "pull")
         dev = {"secret": b64(lasting), "relay": relay, "phone": str(hello.get("phone", "Phone"))[:60], "at": time.time()}
         store.save_device(dev)
-        put(relay, ch, {"k": "welcome", "key": public, "host": socket.gethostname()[:60]}, short=True)
+        put(relay, ch, {"k": "welcome", "key": public, "host": naming.computer(store.name)}, short=True)
         return dev
     return None

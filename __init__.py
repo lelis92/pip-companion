@@ -1,10 +1,10 @@
 """Pip: a face on your phone for your Hermes agent."""
 import threading, time
-from typing import TypedDict
+from typing import Literal, TypedDict
 from hermes_sdk import CliContext, Plugin, ToolCall
 from hermes_sdk.platform import Platform, PlatformTraits
 from . import cards, proactive, relay
-from .adapter import CHAT, USER, PipAdapter, deliver, show_card
+from .adapter import CHAT, USER, PipAdapter, deliver, show_card, show_prefs
 from .store import INVITE_SECONDS, Store
 
 plugin = Plugin()
@@ -12,7 +12,8 @@ HOME = "https://pip.arbos.workers.dev"
 
 
 def _store(services) -> Store:
-    return Store(services.data_dir)
+    store = Store(services.data_dir); store.name = str(services.settings.get("name", "") or "")
+    return store
 
 
 def _begin(services) -> str:
@@ -107,6 +108,22 @@ layout and motion override the kind. layouts: {", ".join(sorted(cards.LAYOUTS))}
 art: your own picture, up to 24 strings of up to 24 characters, # for a light that is on. Bold solid shapes read best.
 Never put passwords, card numbers or codes on a card, or ask for them. Use real facts only."""
 plugin.tool(pip_card, emoji="🟡", summary="Show a tailored card on the phone")
+
+
+@plugin.tool(emoji="🟡", summary="Change how often Pip writes first")
+def pip_reach(call: ToolCall, reach: Literal["quiet", "normal", "chatty", ""] = "", quiet_hours: bool | None = None, quiet_from: int | None = None, quiet_to: int | None = None) -> str:
+    """Change how often Pip writes to the user unprompted, and the hours it stays quiet (whole hours, 0 to 23). Use it only when the user asks for more, fewer or differently timed messages. Leave out what should stay the same. Reminders the user asked for always come."""
+    store = _store(call.services)
+    if not store.device():
+        return "No phone is paired with Pip."
+    p = store.save_prefs({"reach": reach, "quiet": quiet_hours, "from": quiet_from, "to": quiet_to})
+    if call.services.settings.get("proactive", True):
+        proactive.start(p)
+    try:
+        show_prefs(store)
+    except relay.RelayError:
+        pass
+    return f"Now: {p['reach']}, " + (f"quiet from {p['from']}:00 to {p['to']}:00." if p["quiet"] else "no quiet hours.")
 
 
 @plugin.cli_command("pip", "Connect the Pip phone app")

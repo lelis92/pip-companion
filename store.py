@@ -8,6 +8,7 @@ INVITE_SECONDS = 15 * 60
 class Store:
     def __init__(self, folder: Path) -> None:
         self.dir = Path(folder)
+        self.name = ""  # what the owner calls this computer, if they chose something
 
     def _read(self, name: str) -> dict | None:
         try:
@@ -32,7 +33,7 @@ class Store:
         self._write("device.json", d)
 
     def forget(self) -> None:
-        for name in ("device.json", "seen.json", "app.json", "cards.json"):
+        for name in ("device.json", "seen.json", "app.json", "cards.json", "prefs.json"):
             self._drop(name)
 
     def app(self) -> int:
@@ -41,6 +42,22 @@ class Store:
 
     def save_app(self, v: int) -> None:
         self._write("app.json", {"v": v})
+
+    def prefs(self) -> dict:
+        """How often Pip may write first, and when it should not."""
+        return {"reach": "normal", "quiet": True, "from": 22, "to": 8} | (self._read("prefs.json") or {})
+
+    def save_prefs(self, p: dict) -> dict:
+        new = self.prefs()
+        if p.get("reach") in ("quiet", "normal", "chatty"):
+            new["reach"] = p["reach"]
+        if isinstance(p.get("quiet"), bool):
+            new["quiet"] = p["quiet"]
+        for k in ("from", "to"):
+            if isinstance(p.get(k), int) and 0 <= p[k] <= 23:
+                new[k] = p[k]
+        self._write("prefs.json", new)
+        return new
 
     def cards(self) -> dict[str, str]:
         return self._read("cards.json") or {}

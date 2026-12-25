@@ -98,3 +98,13 @@ def test_cards():
     for bad in ({"layout": "nope"}, {"actions": [{"label": "x", "style": "loud"}]}, {"layout": "dial", "low": 5, "high": 1}, {"layout": "choose"}):
         with pytest.raises(ValueError): cards.build("train", "Title", bad)
     assert cards.build("unicorn sighting", "Look", {"art": ["##", "##"]})["layout"] == "note"
+
+
+def test_times_stay_out_of_quiet_hours():
+    from pipc import proactive
+    for reach in ("quiet", "normal", "chatty"):
+        for a in range(24):
+            for b in range(24):
+                hours = [int(h) for h in proactive.times({"reach": reach, "quiet": True, "from": a, "to": b}).split()[1].split(",")]
+                assert hours and (a == b or all((h - a) % 24 >= (b - a) % 24 for h in hours)), (reach, a, b, hours)
+    assert proactive.times({"reach": "normal", "quiet": True, "from": 22, "to": 8}) == "10 9,14,19 * * *"

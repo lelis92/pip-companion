@@ -3,7 +3,7 @@ import asyncio, base64, logging, mimetypes, os, random, time, uuid
 from pathlib import Path
 import aiohttp
 from hermes_sdk.platform import ApprovalCard, Attachment, ChatInfo, ClarifyCard, Inbound, Media, Outbound, Receipt
-from . import cards, proactive, relay
+from . import cards, naming, proactive, relay
 from .seal import Channel, unb64
 from .store import Store
 
@@ -66,9 +66,16 @@ def show_card(store: Store, card: dict) -> Receipt:
     return Receipt(success=True, message_id=mid)
 
 
+def show_prefs(store: Store) -> None:
+    """Let the phone's settings follow a change made in conversation."""
+    if dev := store.device():
+        relay.put(dev["relay"], Channel(unb64(dev["secret"])), {"k": "prefs"} | store.prefs())
+
+
 class PipAdapter:
     def __init__(self, services) -> None:
         self.services, self.store = services, Store(services.data_dir)
+        self.store.name = str(services.settings.get("name", "") or "")
         self.task: asyncio.Task | None = None
         self.ws: aiohttp.ClientWebSocketResponse | None = None
         self.ch: Channel | None = None
@@ -179,10 +186,16 @@ class PipAdapter:
             await asyncio.to_thread(self._tell, {"k": "settled", "ref": b.get("ref"), "ok": ok, "value": b.get("value")})
         elif kind == "app":
             first = self.store.app() == 0; self.store.save_app(int(b["v"]))
+            await asyncio.to_thread(self._tell, {"k": "host", "name": naming.computer(self.store.name)})
+            await asyncio.to_thread(self._tell, {"k": "prefs"} | self.store.prefs())
+            if self.services.settings.get("proactive", True):
+                await asyncio.to_thread(proactive.start, self.store.prefs())
             if first:
-                if self.services.settings.get("proactive", True):
-                    await asyncio.to_thread(proactive.start)
                 await self.dispatch(Inbound(chat_id=CHAT, user_id=USER, text=proactive.HELLO, message_id=mid, user_name="Owner", media=(), kind="text"))
+        elif kind == "prefs":
+            p = await asyncio.to_thread(self.store.save_prefs, b)
+            if self.services.settings.get("proactive", True):
+                await asyncio.to_thread(proactive.start, p)
         elif kind == "act":
             card = self.store.cards().get(str(b.get("card")), str(b.get("title", "a card"))[:120])
             lines = [f"I answered your card: {str(b.get('label', ''))[:200]}"]

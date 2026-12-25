@@ -17,7 +17,7 @@ If the agent does not know Pip yet, start a new conversation and ask again.
 
 - **Chat, voice, photos and files**, with replies written live.
 - **Cards.** 142 kinds, from train tickets to dentist appointments, each with its own moving picture. The agent can also draw new ones. Spending, sending, deleting and publishing take a held press.
-- **Writes first.** Three times a day the agent looks in quietly and writes only when something is worth it. Turn it off with `hermes config set plugins.entries.pip-companion.settings.proactive false` before connecting, or pause the job "Pip checks in". For anything specific, just say it: "remind me on Friday", "every Monday, ask me how the running went".
+- **Writes first.** The agent looks in quietly a few times a day and writes only when something is worth it. Choose Quiet, Normal or Chatty and your quiet hours in the app, or just tell it. Turn it off with `hermes config set plugins.entries.pip-companion.settings.proactive false` before connecting, or pause the job "Pip checks in". For anything specific, just say it: "remind me on Friday", "every Monday, ask me how the running went".
 
 ## Privacy
 

@@ -1,7 +1,7 @@
 name: pip-companion
 label: Pip
 kind: platform
-version: 0.2.0
+version: 0.3.0
 description: >
   Talk to your agent from Pip, a small face on your Android phone. Messages are sealed between the
   phone and this computer; the relay in between cannot read them.
@@ -10,16 +10,22 @@ requires_hermes: ">=1.1.0"
 provides_tools:
   - pip_connect
   - pip_card
+  - pip_reach
 optional_env:
   - name: PIP_ALLOWED_USERS
     description: "Who may talk to the agent through Pip (set by pairing)"
     password: false
 config_schema:
+  name:
+    type: string
+    label: Computer name
+    default: ""
+    description: "What the phone calls this computer. Empty means its model name."
   proactive:
     type: boolean
     label: Look in by itself
     default: true
-    description: "Pip looks in three times a day and writes only when something is worth it."
+    description: "Pip looks in by itself and writes only when something is worth it. How often is set on the phone."
   relay:
     type: string
     label: Relay address

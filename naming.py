@@ -1,0 +1,34 @@
+"""What to call this computer. A network name like "localhost" or "archlinux" means nothing to a person; the model usually does."""
+import platform, re, socket, subprocess
+from pathlib import Path
+
+JUNK = re.compile(r"^(none|default string|not (specified|applicable|available)|to be filled.*|system (version|product name|name)|oem|unknown|invalid|[\d.\s-]*|(rev|version|ver)[\s.\d]*.*|[\w.-]{1,3})$", re.I)
+
+
+def _read(path: str) -> str:
+    try:
+        return Path(path).read_text(errors="replace").strip()
+    except OSError:
+        return ""
+
+
+def _model() -> str:
+    system = platform.system()
+    if system == "Darwin":
+        try:
+            return subprocess.run(["scutil", "--get", "ComputerName"], capture_output=True, text=True, timeout=5).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return ""
+    if system == "Linux":
+        if m := re.search(r'^PRETTY_HOSTNAME="?([^"\n]+)', _read("/etc/machine-info"), re.M):
+            return m.group(1).strip()
+        dmi = "/sys/class/dmi/id/"
+        # Lenovo keeps the name people know in the version field, and a part number in the other
+        for field in (("product_version",) if "lenovo" in _read(dmi + "sys_vendor").lower() else ()) + ("product_name", "product_family"):
+            if (name := _read(dmi + field)) and not JUNK.match(name):
+                return name
+    return ""
+
+
+def computer(chosen: object = "") -> str:
+    return (str(chosen or "").strip() or _model() or socket.gethostname())[:40]
