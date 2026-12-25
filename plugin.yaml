@@ -1,7 +1,7 @@
 name: pip-companion
 label: Pip
 kind: platform
-version: 0.5.1
+version: 0.5.2
 description: >
   Talk to your agent from Pip, a small face on your Android phone. Messages are sealed between the
   phone and this computer; the relay in between cannot read them.

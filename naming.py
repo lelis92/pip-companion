@@ -1,5 +1,5 @@
 """What to call this computer. A network name like "localhost" or "archlinux" means nothing to a person; the model usually does."""
-import platform, re, socket, subprocess
+import platform, plistlib, re, socket
 from pathlib import Path
 
 JUNK = re.compile(r"^(none|default string|not (specified|applicable|available)|to be filled.*|system (version|product name|name)|oem|unknown|invalid|[\d.\s-]*|(rev|version|ver)[\s.\d]*.*|[\w.-]{1,3})$", re.I)
@@ -16,8 +16,9 @@ def _model() -> str:
     system = platform.system()
     if system == "Darwin":
         try:
-            return subprocess.run(["scutil", "--get", "ComputerName"], capture_output=True, text=True, timeout=5).stdout.strip()
-        except (OSError, subprocess.SubprocessError):
+            with open("/Library/Preferences/SystemConfiguration/preferences.plist", "rb") as f:
+                return str(plistlib.load(f)["System"]["System"]["ComputerName"]).strip()
+        except (OSError, KeyError, TypeError, ValueError):
             return ""
     if system == "Linux":
         if m := re.search(r'^PRETTY_HOSTNAME="?([^"\n]+)', _read("/etc/machine-info"), re.M):
