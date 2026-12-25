@@ -130,3 +130,13 @@ def plain(c: dict) -> str:
     out += [f"{a}: {b}" for a, b in c.get("rows", [])] + [f"- {i['label']}" + (f", {i['note']}" if i["note"] else "") for i in c.get("items", [])]
     out.append(f"Total: {c['total']}" if c.get("total") else "")
     return "\n".join(x for x in out if x)
+
+
+GUIDE = f"""Show a tailored card, with its own animated picture and layout, on the user's phone in Pip. Fill in only what fits.
+
+kind picks the picture and layout: {", ".join(KINDS)}. Any other word works too; add icon (a common object) or draw art.
+Useful fields by layout. ticket: start, end, start_note, end_note, rows, total. receipt: rows, total. letter: subtitle (who to), body. date: date (ISO, like 2027-01-14T19:30), rows. track: steps, at (how many are finished). choose: items; a tap answers. list: items to tick; add an action to get the ticks back. number: number, unit, trend. dial: low, high, step, value, unit. timer: until (ISO). Any card takes subtitle, body and rows (label and value).
+actions: up to 4, each with label and style. main is the likely choice, plain is another, no declines, hold must be pressed and held. Always use hold for spending money, sending something in the user's name, deleting or publishing. Without actions the card only informs.
+layout and motion override the kind. layouts: {", ".join(sorted(LAYOUTS))}. motions: {", ".join(sorted(MOTIONS))}.
+art: your own picture, up to 24 strings of up to 24 characters, # for a light that is on. Bold solid shapes read best.
+Never put passwords, card numbers or codes on a card, or ask for them. Use real facts only."""

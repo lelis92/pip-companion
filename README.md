@@ -6,7 +6,7 @@ Ask your agent:
 
 > Install and enable the plugin lelis92/pip-companion, then connect me to Pip and give me the link.
 
-Open the link on the phone that has Pip installed. It works once, for 15 minutes. Or do it by hand:
+Open the link on the phone that has Pip installed. It works once, for 15 minutes. By hand, or if you are the agent setting this up (run the second command in the background, leave it running, and pass on the link it prints at once):
 
     hermes plugins install lelis92/pip-companion --enable
     hermes pip connect

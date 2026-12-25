@@ -1,5 +1,6 @@
 """Pip writes first, without anyone setting up a schedule: a few quiet looks a day that usually end in silence."""
-import logging, re
+import logging, re, time
+from datetime import datetime
 
 log = logging.getLogger(__name__)
 NAME = "Pip checks in"
@@ -53,6 +54,22 @@ def start(p: dict, soul: str = "") -> None:
             update_job(job["id"], {"prompt": prompt, "schedule": when, "attach_to_session": True})
     except Exception:
         log.warning("Pip: could not set up the check-in", exc_info=True)
+
+
+def watch(store, action: str, text: str = "", due: str = "", n: int = 0) -> str:
+    """Read or change the list of things Pip is following, in words the agent can use."""
+    if due:
+        try:
+            datetime.fromisoformat(due)
+        except ValueError:
+            return "Not saved: due must be an ISO date, like 2027-01-14."
+    if action == "add":
+        return f"Following it, number {store.follow(text, due)['id']}." if text.strip() else "Not saved: say what to follow."
+    if action in ("update", "done"):
+        return "Done." if store.change(n, text, due, drop=action == "done") else f"There is no number {n} on the list."
+    w = store.watch(); today = time.strftime("%Y-%m-%d")
+    items = [f"{i['id']}. {i['text']} (since {i['since']}{', due ' + i['due'] if i['due'] else ''}{', DUE NOW' if i['due'] and i['due'][:10] <= today else ''})" for i in w["items"]]
+    return f"Today is {today}.\nFollowing:\n" + ("\n".join(items) or "nothing yet") + "\n\nSaid lately:\n" + ("\n".join(f"{s['at']}: {s['text']}" for s in w["said"]) or "nothing yet")
 
 
 def stop() -> None:
