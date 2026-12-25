@@ -196,3 +196,18 @@ def test_a_card_leaves_from_a_process_without_network(tmp_path, monkeypatch):
     up[0] = True; relay.send_left(s); relay.send_left(s); assert went == ["m1"] and not s.left()
     s.leave("old", {"body": {}, "push": False, "at": time.time() - 90000}); relay.send_left(s); assert went == ["m1"] and not s.left()
     s.leave("m2", {"body": {}, "push": False, "at": time.time()}); s.forget(); assert not s.left()
+
+
+def test_what_was_heard_goes_back_to_its_recording(tmp_path, monkeypatch):
+    """Hermes shows a transcript as a message with a microphone and quotes. The app gets it as the words of that recording."""
+    from pipc import adapter
+    from hermes_sdk.platform import Outbound
+    sv = types.SimpleNamespace(data_dir=tmp_path, settings=types.SimpleNamespace(get=lambda k, d=None: d), profiles=types.SimpleNamespace(active="default"))
+    ad = PipAdapter(sv); told, sent = [], []
+    monkeypatch.setattr(ad, "_tell", lambda b, push=False: told.append(b)); monkeypatch.setattr(adapter, "deliver", lambda s, m: sent.append(m.text))
+    echo = lambda x: Outbound(chat_id="owner", text=f'\U0001F399\uFE0F "{x}"')
+    async def go():
+        await ad.send(echo("nobody spoke")); ad.spoken = ["m1", "m2"]
+        await ad.send(Outbound(chat_id="owner", text="Fine.")); await ad.send(echo('Call "Nora"\nplease')); await ad.send(echo("and Marta"))
+    asyncio.run(go())
+    assert told == [{"k": "heard", "of": "m1", "text": 'Call "Nora"\nplease'}, {"k": "heard", "of": "m2", "text": "and Marta"}] and sent == ['\U0001F399\uFE0F "nobody spoke"', "Fine."] and not ad.spoken

@@ -1,5 +1,5 @@
 """The live connection between Hermes and the phone."""
-import asyncio, base64, logging, mimetypes, os, random, time, uuid
+import asyncio, base64, logging, mimetypes, os, random, re, time, uuid
 from dataclasses import replace
 from pathlib import Path
 import aiohttp
@@ -11,6 +11,7 @@ from .store import Store
 log = logging.getLogger(__name__)
 CHAT = USER = "owner"
 WAITING = "The card could not leave from here yet. It is saved and goes out by itself as soon as the line is back, so do not send it again. Say that it may take a moment."
+ECHO = re.compile(r'^\U0001F399\uFE0F?\s*["\u201C\u00AB](.*)["\u201D\u00BB]\s*$', re.S)  # how Hermes shows what it heard
 PART, MAX_FILE = 330_000, 15_000_000
 
 
@@ -84,7 +85,7 @@ class PipAdapter:
         # Hermes can reload the add-on and keep this connection. Its services then refuse every call, so what is needed later is read now.
         self.store.name = str(services.settings.get("name", "") or "")
         self.proactive, self.profile = bool(services.settings.get("proactive", True)), services.profiles.active
-        self.stuck: dict[str, int] = {}; self.mood = ""
+        self.stuck: dict[str, int] = {}; self.mood = ""; self.spoken: list[str] = []
         self.task: asyncio.Task | None = None
         self.ws: aiohttp.ClientWebSocketResponse | None = None
         self.ch: Channel | None = None
@@ -226,6 +227,8 @@ class PipAdapter:
             self.mood = str(b.get("feel", ""))
             files = tuple(a for f in b.get("files", [])[:10] if (a := self._file(f)))
             voice = bool(files) and all(a.mime_type.startswith("audio/") for a in files)
+            if voice and self.store.app() >= 12:
+                self.spoken = [*self.spoken, mid][-5:]
             text = str(b.get("text", ""))[:60_000]
             kind = "voice" if voice else "photo" if files and files[0].mime_type.startswith("image/") else "document" if files else "command" if text.startswith("/") else "text"
             await self._hear(Inbound(chat_id=CHAT, user_id=USER, text=text, message_id=mid, user_name="Owner", media=files, kind=kind))
@@ -281,6 +284,10 @@ class PipAdapter:
             self.asks[p.request_id] = {"kind": "approval", "session": p.session_key, "allowed": {a[1] for a in p.actions}}
         elif isinstance(p, ClarifyCard):
             self.asks[p.clarify_id] = {"kind": "clarify"}
+        elif p is None and self.spoken and (e := ECHO.match(m.text)):
+            # the words belong to the recording they came from, not in a message of their own
+            await asyncio.to_thread(self._tell, {"k": "heard", "of": self.spoken.pop(0), "text": e.group(1)})
+            return Receipt(success=True, message_id=uuid.uuid4().hex)
         return await asyncio.to_thread(deliver, self.store, m)
 
     async def edit(self, chat_id: str, message_id: str, text: str, *, final: bool) -> Receipt:
