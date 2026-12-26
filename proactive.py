@@ -39,7 +39,18 @@ LEVEL = {"quiet": "How much they want to hear: Quiet. Write only about something
 FEELING = "If you write, begin with how it feels to say it, as one tag in double square brackets from this list; it moves your face and is never shown: {}. No tag with [SILENT]."
 HELLO = ("(Pip just connected on my phone. Say hello in your own voice, in two or three short sentences. If you know me, mention one real thing you could keep an eye on for me; "
          "if you don't, ask me one easy question. Tell me I can just say things like \"remind me on Friday\". Do not use tools.)")
+MET = ("(We have just met in the Pip app on my phone. {} Now it's your turn: two or three short sentences in your own voice. If you know me from memory, name one real thing you could do for me soon that fits this; "
+       "if you don't, ask me one easy question that gets us started. Don't list what you can do, and don't repeat back what I picked. Do not use tools.)")
+FIRST = "This is the very first thing they say to you in this app. Answer what they said first and foremost. Be glad, briefly."
 WRAP = re.compile(r"^Cronjob Response: .*?\n\(job_id: [^)]*\)\n-+\n+(.*?)(?:\n+To stop or manage this job.*)?$", re.S)
+
+
+def met(name: str, wants: list[str]) -> str:
+    """How the first conversation opens once they have introduced themselves."""
+    said = [f"Call me {name}."] if name else []
+    if wants:
+        said.append(f"I'd like help with: {', '.join(wants).lower()}.")
+    return MET.format(" ".join(said)) if said else HELLO
 
 
 def times(p: dict) -> str:

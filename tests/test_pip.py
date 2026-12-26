@@ -211,3 +211,44 @@ def test_what_was_heard_goes_back_to_its_recording(tmp_path, monkeypatch):
         await ad.send(Outbound(chat_id="owner", text="Fine.")); await ad.send(echo('Call "Nora"\nplease')); await ad.send(echo("and Marta"))
     asyncio.run(go())
     assert told == [{"k": "heard", "of": "m1", "text": 'Call "Nora"\nplease'}, {"k": "heard", "of": "m2", "text": "and Marta"}] and sent == ['\U0001F399\uFE0F "nobody spoke"', "Fine."] and not ad.spoken
+
+
+def test_reminders_stand_on_the_phone(tmp_path, monkeypatch):
+    """Only the phone's own list counts as set, and how to remind is asked once."""
+    from pipc import bells
+    st = Store(tmp_path); st.save_device({"secret": "x", "relay": "r", "phone": "p", "at": 0}); st.save_app(12); sent = []
+    assert bells.remind(st, "set", "Stretch", in_minutes=10) == bells.OLD
+    st.save_app(13); online = True
+    def send(store, body, **k):
+        sent.append(body)
+        if online:
+            left = [i for i in bells.standing(store) if i["id"] != body["id"]]
+            bells.heard(store, left + ([{k: v for k, v in body.items() if k not in ("k", "do")}] if body["do"] == "set" else []))
+        return True
+    monkeypatch.setattr(bells.relay, "send", send)
+    out = bells.remind(st, "set", "Stretch  a bit", in_minutes=10); n = sent[0]["id"]
+    assert "stands on the phone" in out and "ask" in out and sent[0]["write"] and not sent[0]["ring"] and sent[0]["text"] == "Stretch a bit"
+    out = bells.remind(st, "set", how="both", id=n)
+    assert "never said" not in out and sent[1]["ring"] and sent[1]["write"] and sent[1]["at"] == sent[0]["at"] and len(bells.standing(st)) == 1
+    assert sent[1]["text"] == "Stretch a bit" and "rings and writes" in bells.remind(st, "list")
+    assert bells.remind(st, "set", "Late", at="2020-01-01T09:00").startswith("Not set") and bells.remind(st, "set", "x", at="soon").startswith("Not set")
+    online = False
+    out = bells.remind(st, "set", "Tea", in_minutes=5, patience=.1); assert "not confirmed" in out and sent[-1]["ring"]
+    online = True; assert bells.remind(st, "cancel", id=n) == "Cancelled." and not bells.standing(st)
+
+
+def test_getting_acquainted(tmp_path, monkeypatch):
+    """A new app says hello itself; the agent speaks after that, knowing what it was told. Meeting again replaces, never piles up."""
+    from pipc import soul
+    sv = types.SimpleNamespace(data_dir=tmp_path, settings=types.SimpleNamespace(get=lambda k, d=None: False), profiles=types.SimpleNamespace(active="default"))
+    ad = PipAdapter(sv); got = []; monkeypatch.setattr(ad, "_tell", lambda b, push=False: None)
+    async def dispatch(m): got.append(m)
+    ad.dispatch = dispatch
+    async def go():
+        await ad._take("a", {"k": "app", "v": 13}); assert not got
+        await ad._take("b", {"k": "met", "name": " Nora ", "wants": ["Remembering things"], "spoke": False})
+        await ad._take("c", {"k": "met", "name": "Nor", "wants": [], "spoke": True}); await ad._take("d", {"k": "say", "text": "Hi"}); await ad._take("e", {"k": "say", "text": "And?"})
+    asyncio.run(go()); s = soul.read(tmp_path)
+    assert len(got) == 3 and "Call me Nora." in got[0].text and "remembering things" in got[0].text
+    assert "very first" in got[1].channel_prompt and "very first" not in got[2].channel_prompt
+    assert s.count("Call them") == 1 and "- Call them Nor." in s and "Remembering things" in s

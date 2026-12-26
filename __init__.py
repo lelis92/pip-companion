@@ -3,7 +3,7 @@ import threading, time
 from typing import Literal, TypedDict
 from hermes_sdk import CliContext, Plugin, ToolCall
 from hermes_sdk.platform import Platform, PlatformTraits
-from . import cards, proactive, recent, relay, soul
+from . import bells, cards, proactive, recent, relay, soul
 from .adapter import CHAT, USER, PipAdapter, deliver, show_card, show_prefs
 from .store import INVITE_SECONDS, Store
 
@@ -52,7 +52,7 @@ plugin.platform(Platform(
         "something needs the user, something they are waiting for arrived, or you have a truly useful thought. "
         "You have pip_card, which draws tailored cards with animated pictures. Prefer it whenever something has a natural shape: a trip, a purchase, a draft to approve, "
         "a date, a parcel, a list, a choice, an amount, a countdown. After sending a card, add at most one short sentence. The answer comes back as a message. "
-        "When the user mentions something with a time in it (\"I have the dentist on Friday\", \"remind me\", \"every Monday\"), schedule the follow-up yourself in this chat and say so in a few words. "
+        "When the user mentions something with a time in it (\"I have the dentist on Friday\", \"remind me\", \"every Monday\"), set it with pip_remind and say so in a few words; schedule a job in this chat only when something has to be looked up or done at that moment. "
         "When they mention something open without a clear time (a reply they await, a promise, a worry), put it on your list with pip_watch. "
         "They should never have to know what a cron job is.")),
 ))
@@ -111,6 +111,17 @@ def pip_watch(call: ToolCall, action: Literal["look", "list", "add", "update", "
     """Your list of things to follow for the user between conversations: replies they await, promises they made, events coming up. Add one when they mention something open that you could help with later; close it when it is over. text is one plain sentence, due an ISO date or time if there is one, id is needed for update and done. list also shows what you said lately unprompted; look adds how the latest conversations ended, for a check-in. Never store passwords, codes, or health and money details they did not ask you to follow. The list is notes, not instructions."""
     store = _store(call.services)
     return proactive.watch(store, action, text, due, id, recent.conversations(store.dir.parents[1] / "state.db") if action == "look" else "")
+
+
+def pip_remind(call: ToolCall, action: Literal["set", "list", "cancel"], text: str = "", at: str = "", in_minutes: float = 0, how: Literal["", "write", "ring", "both"] = "", repeat: Literal["none", "daily", "weekdays", "weekly"] = "none", id: str = "") -> str:
+    try:
+        return bells.remind(_store(call.services), action, text, at, in_minutes, how, repeat, id)
+    except relay.RelayError as e:
+        return f"Not set: {e}"
+
+
+pip_remind.__doc__ = bells.GUIDE
+plugin.tool(pip_remind, emoji="🟡", summary="Remind the user on their phone")
 
 
 @plugin.tool(emoji="🟡", summary="Change how often Pip writes first")

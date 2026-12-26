@@ -90,6 +90,15 @@ def remember(folder: Path, line: str) -> None:
     path(folder).write_text(f"{s}\n- {' '.join(line.split())[:240]}\n", encoding="utf-8")
 
 
+def know(folder: Path, name: str, wants: list[str]) -> None:
+    """What they told Pip in the first minute. Saying it again replaces it."""
+    name, wants = " ".join(name.split())[:40], [" ".join(str(w).split())[:60] for w in wants[:8]]
+    for start, line in (("- Call them ", f"- Call them {name}." if name else ""), ("- What they'd like off their mind: ", f"- What they'd like off their mind: {', '.join(wants)}." if wants else "")):
+        if line:
+            kept = [x for x in read(folder).rstrip().splitlines() if not x.startswith(start)]
+            path(folder).write_text("\n".join([*kept, line]) + "\n", encoding="utf-8")
+
+
 def prompt(folder: Path, p: dict, face: bool = True, mood: str = "") -> str:
     """What the agent is told with each message from the phone."""
     if not p.get("own", True):

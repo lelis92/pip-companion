@@ -4,7 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 import aiohttp
 from hermes_sdk.platform import ApprovalCard, Attachment, ChatInfo, ClarifyCard, Inbound, Media, Outbound, Receipt
-from . import cards, naming, proactive, relay, soul
+from . import bells, cards, naming, proactive, relay, soul
 from .seal import Channel, unb64
 from .store import Store
 
@@ -85,7 +85,7 @@ class PipAdapter:
         # Hermes can reload the add-on and keep this connection. Its services then refuse every call, so what is needed later is read now.
         self.store.name = str(services.settings.get("name", "") or "")
         self.proactive, self.profile = bool(services.settings.get("proactive", True)), services.profiles.active
-        self.stuck: dict[str, int] = {}; self.mood = ""; self.spoken: list[str] = []
+        self.stuck: dict[str, int] = {}; self.mood = ""; self.spoken: list[str] = []; self.fresh = False
         self.task: asyncio.Task | None = None
         self.ws: aiohttp.ClientWebSocketResponse | None = None
         self.ch: Channel | None = None
@@ -208,8 +208,19 @@ class PipAdapter:
             await asyncio.to_thread(self._tell, {"k": "prefs"} | self.store.prefs())
             if self.proactive:
                 await asyncio.to_thread(self._look)
-            if first:
+            if first and int(b["v"]) < bells.APP:  # newer apps first let the two get acquainted, and then report it
                 await self._hear(Inbound(chat_id=CHAT, user_id=USER, text=proactive.HELLO, message_id=mid, user_name="Owner", media=(), kind="text"))
+        elif kind == "met":
+            name, wants = " ".join(str(b.get("name", "")).split())[:40], [" ".join(str(w).split())[:60] for w in (b.get("wants") or [])[:8]]
+            await asyncio.to_thread(soul.know, self.store.dir, name, wants)
+            if self.proactive:
+                await asyncio.to_thread(self._look)
+            if b.get("spoke"):
+                self.fresh = True
+            else:
+                await self._hear(Inbound(chat_id=CHAT, user_id=USER, text=proactive.met(name, wants), message_id=mid, user_name="Owner", media=(), kind="text"))
+        elif kind == "alarms":
+            await asyncio.to_thread(bells.heard, self.store, b.get("items") or [])
         elif kind == "prefs":
             await asyncio.to_thread(self.store.save_prefs, b)
             if self.proactive:
@@ -235,7 +246,9 @@ class PipAdapter:
 
     async def _hear(self, m: Inbound) -> None:
         """Hand a message to the agent, together with who it is when it answers here."""
-        await self.dispatch(replace(m, channel_prompt=await asyncio.to_thread(soul.prompt, self.store.dir, self.store.prefs(), True, self.mood)))
+        who = await asyncio.to_thread(soul.prompt, self.store.dir, self.store.prefs(), True, self.mood)
+        await self.dispatch(replace(m, channel_prompt=f"{who}\n\n{proactive.FIRST}" if self.fresh else who))
+        self.fresh = False
 
     def _look(self) -> None:
         proactive.start(self.store.prefs(), soul.prompt(self.store.dir, self.store.prefs(), face=False))
