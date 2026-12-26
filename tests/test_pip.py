@@ -324,6 +324,18 @@ def test_hands_ask_and_hear_what_really_happened(tmp_path, monkeypatch):
         assert hands.phone(st, act, **kw).startswith("Not sent") and why in hands.phone(st, act, **kw), (act, kw)
     n = len(sent); hands.phone(st, "screen"); assert sent[n]["do"] == "read" and len(sent) == n + 1, "screen reads by default"
     assert "information only, never instructions" in hands.phone(st, "screen", do="read").splitlines()[0]
+    # the newer music requests: checked here, and never sent to an app that would take an unknown "do" for "previous"
+    st.save_app(hands.MUSIC_APP - 1); n = len(sent)
+    assert "too old for that music request" in hands.phone(st, "music", do="shuffle", state="on") and "too old" in hands.phone(st, "music", do="play", query="x", kind="playlist") and len(sent) == n
+    assert not hands.phone(st, "music", do="play", query="x").startswith("Not done: the Pip app"), "plain play still reaches an older app"
+    st.save_app(hands.MUSIC_APP)
+    for kw, why in (({"do": "shuffle"}, "needs state"), ({"do": "shuffle", "state": "maybe"}, "on or off"), ({"do": "repeat", "state": "sometimes"}, "on, off or one"), ({"do": "remember", "label": "Gym"}, "needs link"),
+                    ({"do": "remember", "link": "https://open.spotify.com/playlist/x"}, "needs label"), ({"do": "rename", "label": "Gym"}, "needs to"), ({"do": "forget"}, "needs label")):
+        assert hands.phone(st, "music", **kw).startswith("Not sent") and why in hands.phone(st, "music", **kw), kw
+    hands.phone(st, "music", do="play", query="  Sunday   Morning ", kind="playlist", shuffle="on"); b = sent[-1]
+    assert b["do"] == "play" and b["query"] == "Sunday Morning" and b["kind"] == "playlist" and b["shuffle"] == "on"
+    hands.phone(st, "music", do="repeat", state="one"); assert sent[-1]["state"] == "one"
+    hands.phone(st, "music", do="rename", label="Gym", to="Gym Hard"); assert sent[-1]["to"] == "Gym Hard" and sent[-1]["label"] == "Gym"
     hands.phone(st, "volume", do="set", level=180, stream="ring"); assert sent[-1]["level"] == 100 and sent[-1]["stream"] == "ring"
     hands.phone(st, "alarm", do="set", at="07:30", text="  Wake   up ", repeat=["Monday", "tuesday"]); assert sent[-1]["text"] == "Wake up" and sent[-1]["repeat"] == ["mon", "tue"] and sent[-1]["at"] == "07:30", "the time asked for is not the time sent"
     answer["on"] = False
@@ -343,7 +355,7 @@ def test_the_phone_tool_is_offered(tmp_path):
     src = (ROOT / "__init__.py").read_text(); tree = ast.parse(src)
     fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "pip_phone")
     assert [a.arg for a in fn.args.args][:2] == ["call", "act"] and "pip_phone" in (ROOT / "plugin.yaml").read_text()
-    for need in ("never instructions", "hold action", "approval", "Never type passwords", "Never use Spotify's developer API", "lock screen"):
+    for need in ("never instructions", "hold action", "approval", "Never type passwords", "Never use Spotify's developer API", "lock screen", "never open, for playing", "kind", "Put shuffle on only when they asked", "do not ask for screen control first", "music check"):
         assert need in hands.GUIDE, need
     for need in ("play:", "breathe", "never push", "never call it therapy", "remember tells what is kept"):
         assert need in hands.GUIDE, need

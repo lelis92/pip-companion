@@ -139,16 +139,16 @@ plugin.tool(pip_remind, emoji="🟡", summary="Remind the user on their phone")
 
 
 def pip_phone(call: ToolCall, act: Literal["open", "apps", "music", "alarm", "timer", "calendar", "mail", "torch", "volume", "battery", "screen", "abilities", "play"],
-              do: Literal["", "play", "pause", "resume", "next", "previous", "now", "set", "show", "list", "add", "on", "off", "get", "up", "down", "read", "tap", "type", "scroll", "back", "home",
+              do: Literal["", "play", "pause", "resume", "next", "previous", "now", "shuffle", "repeat", "check", "known", "rename", "forget", "set", "show", "list", "add", "on", "off", "get", "up", "down", "read", "tap", "type", "scroll", "back", "home",
                           "free", "change", "delete", "new", "search", "draft", "send", "breathe", "garden", "sky", "sand", "hum", "remember"] = "",
               name: str = "", link: str = "", query: str = "", text: str = "", at: str = "", end: str = "", minutes: float = 0, days: int = 0, repeat: list[str] | None = None,
               place: str = "", level: int = -1, stream: Literal["", "media", "ring", "alarm"] = "", target: str = "", direction: Literal["", "up", "down", "left", "right"] = "",
-              enter: bool = False, approval: str = "", to: str = "", cc: str = "", subject: str = "", body: str = "", id: str = "", account: str = "",
+              enter: bool = False, approval: str = "", kind: str = "", state: str = "", shuffle: str = "", label: str = "", to: str = "", cc: str = "", subject: str = "", body: str = "", id: str = "", account: str = "",
               guests: str = "", where: Literal["", "phone", "google"] = "", zone: str = "", calendar: str = "") -> str:
     try:
         return hands.phone(_store(call.services), act, do=do, name=name, link=link, query=query, text=text, at=at, end=end, minutes=minutes, days=days, repeat=repeat,
                            place=place, level=level, stream=stream, target=target, direction=direction, enter=enter, approval=approval,
-                           to=to, cc=cc, subject=subject, body=body, id=id, account=account, guests=guests, where=where, zone=zone, calendar=calendar)
+                           kind=kind, state=state, shuffle=shuffle, label=label, to=to, cc=cc, subject=subject, body=body, id=id, account=account, guests=guests, where=where, zone=zone, calendar=calendar)
     except relay.RelayError as e:
         return f"Not sent: {e}"
 

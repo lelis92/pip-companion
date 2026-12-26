@@ -7,13 +7,17 @@ import json, time, uuid
 from . import relay
 
 APP = 17  # the first app version with hands
+# the first app version that knows the newer music requests. An older app would take an unknown "do" for "previous", so these are never sent to it.
+# (Set to the version that ships this change when it is released.)
+MUSIC_APP = 20
+MUSIC_NEW = ("shuffle", "repeat", "check", "known", "remember", "rename", "forget")
 OLD = ("Not done: the Pip app on the phone is too old to do things on the phone. "
        "Tell them that updating Pip (Settings in Pip, then Updates) lets you do this, and offer to help another way meanwhile.")
 TTL = 25  # seconds a request may travel before the phone refuses it
 # what each act takes, which "do" values it knows, and how long the phone may need beyond the journey
 ACTS = {
     "open": ((), 6), "apps": ((), 4), "battery": ((), 4), "abilities": ((), 4),
-    "music": (("play", "pause", "resume", "next", "previous", "now"), 16),
+    "music": (("play", "pause", "resume", "next", "previous", "now", "shuffle", "repeat", "check", "known", "remember", "rename", "forget"), 16),
     "alarm": (("set", "next", "show"), 6), "timer": (("set",), 6),
     "calendar": (("list", "add", "free", "change", "delete"), 300), "torch": (("on", "off"), 4), "volume": (("get", "set", "up", "down"), 4),
     # Gmail and Google Calendar, connected in Pip's Settings, Connections. Sending and changing wait for a held yes on the phone's own card,
@@ -23,7 +27,7 @@ ACTS = {
     "play": (("breathe", "garden", "sky", "sand", "hum", "remember"), 4),
 }
 ARGS = ("name", "link", "query", "text", "at", "end", "place", "target", "direction", "approval", "stream",
-        "to", "cc", "subject", "id", "account", "guests", "where", "zone", "calendar")
+        "kind", "state", "shuffle", "label", "to", "cc", "subject", "id", "account", "guests", "where", "zone", "calendar")
 
 
 def heard(store, b: dict) -> None:
@@ -98,12 +102,18 @@ def request(act: str, do: str = "", minutes: float = 0, days: int = 0, level: in
         body["enter"] = True
     if repeat:
         body["repeat"] = [str(d)[:3].lower() for d in repeat][:7]
-    need = {("open", ""): ("name", "link"), ("music", "play"): ("query", "link"), ("alarm", "set"): ("at",), ("timer", "set"): ("minutes",),
+    need = {("open", ""): ("name", "link"), ("music", "play"): ("query", "link"), ("music", "shuffle"): ("state",), ("music", "repeat"): ("state",), ("music", "remember"): ("label",), ("music", "rename"): ("label",), ("music", "forget"): ("label",), ("alarm", "set"): ("at",), ("timer", "set"): ("minutes",),
             ("calendar", "add"): ("text",), ("volume", "set"): ("level",), ("screen", "tap"): ("target",), ("screen", "type"): ("text",),
             ("calendar", "change"): ("id",), ("calendar", "delete"): ("id",), ("mail", "search"): ("query",), ("mail", "read"): ("id",),
             ("mail", "draft"): ("to", "id"), ("mail", "send"): ("to", "id")}.get((act, do))
     if need and not any(k in body for k in need):
         raise ValueError(f"{act}{' ' + do if do else ''} needs {' or '.join(need)}")
+    if (act, do) == ("music", "remember") and "link" not in body:
+        raise ValueError("music remember needs link, the playlist, album or song link they shared")
+    if (act, do) == ("music", "rename") and "to" not in body:
+        raise ValueError("music rename needs to, the new name")
+    if act == "music" and "state" in body and (do == "shuffle" and body["state"].lower() not in ("on", "off") or do == "repeat" and body["state"].lower() not in ("on", "off", "all", "one")):
+        raise ValueError("music " + do + " needs state " + ("on or off" if do == "shuffle" else "on, off or one"))
     if (act, do) == ("calendar", "add") and "at" not in body:
         raise ValueError("calendar add needs at, the start as a local time")
     return body
@@ -119,6 +129,9 @@ def phone(store, act: str, patience: float | None = None, **args) -> str:
         body = request(act, **args)
     except (ValueError, TypeError) as e:
         return f"Not sent: {e}."
+    if act == "music" and store.app() < MUSIC_APP and (body.get("do") in MUSIC_NEW or body.get("kind") or body.get("shuffle")):
+        return ("Not done: the Pip app on the phone is too old for that music request (shuffle, repeat, the music check and known music). "
+                "Tell them that updating Pip (Settings in Pip, then Updates) adds it; playing a song, pausing, skipping and what is playing work meanwhile.")
     late = _late(store)
     ref = uuid.uuid4().hex[:16]
     body |= {"ref": ref, "sent": int(time.time() * 1000), "ttl": TTL}
@@ -144,7 +157,7 @@ def phone(store, act: str, patience: float | None = None, **args) -> str:
 
 GUIDE = """Do something on the user's phone through Pip, and hear what the phone really did. Use it when they ask for something on their phone, hands-free or not. Choose act, and do where it has one:
 - open: an app by name, or a link (https, or an app link such as spotify:track:...). apps lists installed apps; query filters.
-- music: do play with query and/or link, and name for the app if they said one; pause, resume, next, previous; now says what is playing. Works with any player (Spotify free or Premium, YouTube Music, Apple Music...). For one particular song a track link starts most reliably: find it with a web search (open.spotify.com/track/..., music.youtube.com/watch?v=...). Never use Spotify's developer API. If the phone says only the results are open, use screen to tap the song when that is on, otherwise tell them one tap is needed.
+- music: do play starts a song, album, playlist or artist in the player on the phone without touching its screen. Use music, never open, for playing. Give query (the words: a title, a playlist or album name, an artist) and/or link, kind (song, album, playlist, artist or genre; always say playlist or album when it is one) and name for the app only if they said one. Put shuffle on only when they asked for shuffle. The phone first looks through its known music, the playlists and albums they once shared to Pip and named, so for "my running playlist" just pass that name as query. For one particular song a link starts most reliably: find it by web search (open.spotify.com/track/..., music.youtube.com/watch?v=...). Playlists people made themselves cannot be found by web search: if the phone does not know the name, ask them to share it once from the music app to Pip (Share, then Pip) and tell you what to call it, then music remember with label, link and kind. pause, resume, next, previous; now says what is playing; shuffle and repeat take state on or off (repeat also one) and say honestly when a player does not offer them; known lists the kept music; remember (label, link, kind), rename (label, to) and forget (label) change it; check, the music check, says which player, which of its controls Android shows, and what happened step by step with the last play request. Run check when music misbehaves, and tell them in plain words what it found. Works with any player (Spotify free or Premium, YouTube Music, Apple Music...). Never use Spotify's developer API. The answer says which step worked or failed and what they can do: pass that on rather than guessing. If nothing started, do not ask for screen control first; tapping is the last resort, only when they agree, it is switched on, and the answer offered it.
 - alarm: do set with at (07:30), text, and repeat as weekdays (mon, tue...) if wanted; next says the next alarm; show opens the clock. timer: minutes and text.
 - calendar: do list from at (a local date or time) for days; do add with text, at, end or minutes, place. That is the phone's own calendar, the simple default.
   With where google (if they connected Google Calendar in Pip): list and free (at, days, minutes), add (text, at, end or minutes, place, guests, zone, calendar), change and delete with the id from list.
