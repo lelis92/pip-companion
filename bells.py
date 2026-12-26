@@ -57,12 +57,13 @@ def remind(store, action: str, text: str = "", at: str = "", in_minutes: float =
     usual = (store._read("bell.json") or {}).get("how")
     if how in HOWS:
         store._write("bell.json", {"how": how})
-    chosen = how if how in HOWS else ("both" if old["ring"] and old["write"] else "ring" if old["ring"] else "write") if old else usual or "write"
+    timer = not old and not at and 0 < in_minutes <= 180  # "tell me when seven minutes are up": a message alone is easy to miss
+    chosen = how if how in HOWS else "both" if timer else ("both" if old["ring"] and old["write"] else "ring" if old["ring"] else "write") if old else usual or "write"
     item = {"id": id or uuid.uuid4().hex[:8], "at": int(when.timestamp() * 1000), "text": text, "ring": chosen != "write", "write": chosen != "ring", "repeat": repeat}
     relay.send(store, {"k": "alarm", "do": "set"} | item, push=True)
     sure = _until(lambda: any(i["id"] == item["id"] and i["at"] == item["at"] for i in standing(store)), patience)
     out = [("It stands on the phone. " if sure else "Sent, but the phone has not confirmed it yet; it may be offline. Say so, and do not claim it is set. ") + _words(item)]
-    if not (how in HOWS or usual or old):
+    if not (how in HOWS or usual or old or timer):
         out.append(f"They have never said how they like to be reminded. It is safely set as a message; now ask in one short question whether you should ring like an alarm, write, or both, and call this again with id {item['id']} and their answer. It is remembered from then on.")
     return "\n".join(out)
 
@@ -76,4 +77,4 @@ def _until(done, seconds: float) -> bool:
     return True
 
 
-GUIDE = """Set, list or cancel a reminder on the user's phone. The phone keeps it and goes off on time, even when this computer is off. Use it whenever they ask to be reminded or woken, instead of a scheduled job. Use a scheduled job only when something has to be looked up or done at that moment. text is what Pip shows then, in Pip's own words, short and specific. Give in_minutes for "in half an hour", otherwise at as a local ISO time; for something vague like "later tonight" pick a sensible time and say which. how is ring (an alarm that keeps ringing), write (a message) or both; leave it out unless they said so, and the usual one is used. repeat is none, daily, weekdays or weekly. To change one, use set with its id."""
+GUIDE = """Set, list or cancel a reminder on the user's phone. The phone keeps it and goes off on time, even when this computer is off. Use it whenever they ask to be reminded or woken, instead of a scheduled job. Use a scheduled job only when something has to be looked up or done at that moment. text is what Pip shows then, in Pip's own words, short and specific. Give in_minutes for "in half an hour", "a timer for ten minutes" or "tell me when seven minutes have passed"; those ring by themselves, so leave how out, and never wait or watch the clock yourself. Otherwise give at as a local ISO time; for something vague like "later tonight" pick a sensible time and say which. how is ring (an alarm that keeps ringing), write (a message) or both; leave it out unless they said so, and the usual one is used. repeat is none, daily, weekdays or weekly. To change one, use set with its id."""

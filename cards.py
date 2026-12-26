@@ -134,6 +134,8 @@ def plain(c: dict) -> str:
 
 GUIDE = f"""Show a tailored card, with its own animated picture and layout, on the user's phone in Pip. Fill in only what fits.
 
+If they ask you to draw something, draw it yourself on your own lights: kind drawing, a short title, and art, exactly 24 rows of exactly 24 characters, # for a light that is on and . for one that is off. Think first of what makes the thing recognisable from across a room, fill the space, use solid shapes rather than thin outlines, leave eyes and gaps dark, keep it in balance, and look it over row by row before sending. Do not make an image file for that unless they ask for a photo or a detailed picture.
+
 kind picks the picture and layout: {", ".join(KINDS)}. Any other word works too; add icon (a common object) or draw art.
 Useful fields by layout. ticket: start, end, start_note, end_note, rows, total. receipt: rows, total. letter: subtitle (who to), body. date: date (ISO, like 2027-01-14T19:30), rows. track: steps, at (how many are finished). choose: items; a tap answers. list: items to tick; add an action to get the ticks back. number: number, unit, trend. dial: low, high, step, value, unit. timer: until (ISO). Any card takes subtitle, body and rows (label and value).
 actions: up to 4, each with label and style. main is the likely choice, plain is another, no declines, hold must be pressed and held. Always use hold for spending money, sending something in the user's name, deleting or publishing. Without actions the card only informs.

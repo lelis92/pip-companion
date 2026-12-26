@@ -1,4 +1,5 @@
 """End to end through a real relay: PIP_RELAY=https://... pytest tests"""
+import pytest
 import asyncio, base64, hashlib, importlib.util, json, os, sys, tempfile, types
 from pathlib import Path
 import aiohttp, pytest
@@ -226,7 +227,7 @@ def test_reminders_stand_on_the_phone(tmp_path, monkeypatch):
             bells.heard(store, left + ([{k: v for k, v in body.items() if k not in ("k", "do")}] if body["do"] == "set" else []))
         return True
     monkeypatch.setattr(bells.relay, "send", send)
-    out = bells.remind(st, "set", "Stretch  a bit", in_minutes=10); n = sent[0]["id"]
+    out = bells.remind(st, "set", "Stretch  a bit", at="2099-01-01T09:00"); n = sent[0]["id"]
     assert "stands on the phone" in out and "ask" in out and sent[0]["write"] and not sent[0]["ring"] and sent[0]["text"] == "Stretch a bit"
     out = bells.remind(st, "set", how="both", id=n)
     assert "never said" not in out and sent[1]["ring"] and sent[1]["write"] and sent[1]["at"] == sent[0]["at"] and len(bells.standing(st)) == 1
@@ -296,3 +297,22 @@ def test_updates_wait_for_a_yes(tmp_path, monkeypatch):
         ad.news = {"new": "9.9", "how": "asks", "what": "tools: x"}; await ad._take("b", {"k": "half", "yes": "9.8"}); assert not did and told[-2]["what"] == "tools: x"
         await ad._take("c", {"k": "half", "yes": "9.9"}); assert did == [True] and "how" not in told[-2]
     asyncio.run(go())
+
+
+def test_a_timer_rings(tmp_path, monkeypatch):
+    """"Tell me when seven minutes are up" has to be noticed; a plain reminder keeps to what they are used to."""
+    from pipc import bells
+    s = Store(tmp_path); s.save_device({"secret": "x", "relay": "x", "phone": "P", "at": 0}); s.save_app(99); sent = []
+    monkeypatch.setattr(bells.relay, "send", lambda st, b, **k: sent.append(b) or True)
+    out = bells.remind(s, "set", "Seven minutes!", in_minutes=7, patience=0); assert sent[-1]["ring"] and sent[-1]["write"] and "never said" not in out
+    bells.remind(s, "set", "Bins", at="2099-01-01T09:00", patience=0); assert not sent[-1]["ring"] and sent[-1]["write"]
+    bells.remind(s, "set", "Tea", in_minutes=5, how="write", patience=0); assert not sent[-1]["ring"]
+    bells.remind(s, "set", "Tea", in_minutes=5, patience=0); assert sent[-1]["ring"], "an old habit does not silence a timer"
+
+
+def test_pictures_come_from_public_places_only(monkeypatch):
+    from pipc import pictures
+    for bad in ("http://example.com/a.png", "https://127.0.0.1/a.png", "https://localhost/a.png", "https://192.168.1.1/x", "https://[::1]/x", "https://169.254.169.254/latest", "https://me:pw@example.com/a.png", "https://example.com:8443/a.png", "file:///etc/passwd"):
+        assert not pictures._public(bad), bad
+        with pytest.raises(ValueError): pictures.fetch(bad)
+    assert pictures.kind(b"\x89PNG\r\n\x1a\n") == "png" and pictures.kind(b"<html>") == "" and pictures.kind(b"RIFF0000WEBPVP8 ") == "webp" and pictures.kind(b"<svg") == ""

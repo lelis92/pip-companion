@@ -4,7 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 import aiohttp
 from hermes_sdk.platform import ApprovalCard, Attachment, ChatInfo, ClarifyCard, Inbound, Media, Outbound, Receipt
-from . import bells, cards, doing, naming, proactive, relay, renew, soul
+from . import bells, cards, doing, naming, pictures, proactive, relay, renew, soul
 from .seal import Channel, unb64
 from .store import Store
 
@@ -35,17 +35,22 @@ def deliver(store: Store, m: Outbound) -> Receipt:
         elif isinstance(p, ClarifyCard):
             body |= {"k": "ask", "kind": "clarify", "session": p.session_key, "ref": p.clarify_id, "choices": list(p.choices), "many": p.multi_select}
         elif isinstance(p, Media):
+            raw, name = b"", ""
             if p.kind.endswith("_url"):
-                body["media"] = {"url": p.source, "mime": "image/*"}
+                try:
+                    raw, ext = pictures.fetch(p.source); name = f"picture.{ext}"
+                except ValueError as e:
+                    log.info("Pip: a picture goes as a link: %s", e); body["media"] = {"url": p.source, "mime": "image/*"}
             else:
-                path = Path(p.source); size = path.stat().st_size
-                if size > MAX_FILE:
+                path = Path(p.source)
+                if path.stat().st_size > MAX_FILE:
                     return Receipt(success=False, error="Pip takes files up to 15 MB", permanent=True)
-                raw, fid = path.read_bytes(), uuid.uuid4().hex
+                raw, name = path.read_bytes(), p.filename or path.name
+            if name:
+                size, fid = len(raw), uuid.uuid4().hex
                 n = max(1, -(-size // PART))
                 for i in range(n):
                     relay.put(url, ch, {"k": "part", "f": fid, "i": i, "n": n, "b": base64.b64encode(raw[i * PART:(i + 1) * PART]).decode()})
-                name = p.filename or path.name
                 body["media"] = {"f": fid, "name": name, "mime": mimetypes.guess_type(name)[0] or "application/octet-stream", "size": size, "voice": p.kind == "voice"}
         relay.put(url, ch, body, push=not m.interim, mid=mid)
     except (relay.RelayError, OSError) as e:
