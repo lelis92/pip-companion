@@ -2,7 +2,7 @@
 import re
 
 SAY = (
-    (r"^pip_card$", "I'm making you a card."), (r"^pip_remind$", "I'm setting that reminder."), (r"^pip_", "I'm checking my own notes."),
+    (r"^pip_card$", "I'm making you a card."), (r"^pip_remind$", "I'm setting that reminder."), (r"^pip_phone$", "I'm doing it on your phone."), (r"^pip_", "I'm checking my own notes."),
     (r"mail|inbox", "I'm looking at your mail."), (r"calendar|agenda|event", "I'm looking at your calendar."),
     (r"search_files|grep|glob", "I'm looking through some files."), (r"read_file|read_doc|read_resource|file_content", "I'm reading something."),
     (r"write_file|patch|update_doc|apply_patch", "I'm writing something down."), (r"web_search", "I'm looking that up."), (r"web_extract|fetch|scrape", "I'm reading a page about it."),

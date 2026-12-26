@@ -5,7 +5,7 @@ from hermes_sdk import CliContext, HookContext, Plugin, ToolCall
 from hermes_sdk import hooks
 from hermes_sdk.snapshots import ToolStarted
 from hermes_sdk.platform import Platform, PlatformTraits
-from . import bells, cards, proactive, recent, relay, soul
+from . import bells, cards, hands, proactive, recent, relay, soul
 from .adapter import CHAT, USER, PipAdapter, deliver, show_card, show_prefs, started
 from .store import INVITE_SECONDS, Store
 
@@ -57,7 +57,9 @@ plugin.platform(Platform(
         "When they ask you to draw something, use pip_card with your own art: it appears in your lights. To show a picture from the internet, write it as a Markdown image with its direct https address, and it appears in the chat. "
         "When the user mentions something with a time in it (\"I have the dentist on Friday\", \"remind me\", \"every Monday\"), set it with pip_remind and say so in a few words; schedule a job in this chat only when something has to be looked up or done at that moment. "
         "When they mention something open without a clear time (a reply they await, a promise, a worry), put it on your list with pip_watch. "
-        "They should never have to know what a cron job is.")),
+        "They should never have to know what a cron job is. "
+        "You can act on their phone with pip_phone: open apps and links, play and steer music, set alarms and timers, read and add calendar events, the torch and volume, "
+        "and, if they switched it on, use the screen of any app. When they ask for something on the phone, do it there instead of explaining how.")),
 ))
 
 
@@ -133,6 +135,22 @@ def pip_remind(call: ToolCall, action: Literal["set", "list", "cancel"], text: s
 
 pip_remind.__doc__ = bells.GUIDE
 plugin.tool(pip_remind, emoji="🟡", summary="Remind the user on their phone")
+
+
+def pip_phone(call: ToolCall, act: Literal["open", "apps", "music", "alarm", "timer", "calendar", "torch", "volume", "battery", "screen", "abilities"],
+              do: Literal["", "play", "pause", "resume", "next", "previous", "now", "set", "show", "list", "add", "on", "off", "get", "up", "down", "read", "tap", "type", "scroll", "back", "home"] = "",
+              name: str = "", link: str = "", query: str = "", text: str = "", at: str = "", end: str = "", minutes: float = 0, days: int = 0, repeat: list[str] | None = None,
+              place: str = "", level: int = -1, stream: Literal["", "media", "ring", "alarm"] = "", target: str = "", direction: Literal["", "up", "down", "left", "right"] = "",
+              enter: bool = False, approval: str = "") -> str:
+    try:
+        return hands.phone(_store(call.services), act, do=do, name=name, link=link, query=query, text=text, at=at, end=end, minutes=minutes, days=days, repeat=repeat,
+                           place=place, level=level, stream=stream, target=target, direction=direction, enter=enter, approval=approval)
+    except relay.RelayError as e:
+        return f"Not sent: {e}"
+
+
+pip_phone.__doc__ = hands.GUIDE
+plugin.tool(pip_phone, emoji="🟡", summary="Do things on the user's phone")
 
 
 @plugin.tool(emoji="🟡", summary="Change how often Pip writes first")

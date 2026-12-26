@@ -4,7 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 import aiohttp
 from hermes_sdk.platform import ApprovalCard, Attachment, ChatInfo, ClarifyCard, Inbound, Media, Outbound, Receipt
-from . import bells, cards, doing, naming, pictures, proactive, relay, renew, soul
+from . import bells, cards, doing, hands, naming, pictures, proactive, relay, renew, soul
 from .seal import Channel, unb64
 from .store import Store
 
@@ -290,6 +290,8 @@ class PipAdapter:
             await asyncio.to_thread(self._tell, self._half()); await asyncio.to_thread(self._tell, {"k": "you", "name": soul.called(self.store.dir)})
         elif kind == "alarms":
             await asyncio.to_thread(bells.heard, self.store, b.get("items") or [])
+        elif kind == "did":
+            await asyncio.to_thread(hands.heard, self.store, b)
         elif kind == "prefs":
             await asyncio.to_thread(self.store.save_prefs, b)
             if self.proactive:
