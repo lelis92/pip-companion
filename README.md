@@ -17,7 +17,14 @@ The Hermes gateway has to be running (`hermes gateway status`), because it is wh
 
 - **Chat, voice, photos and files**, with replies written live.
 - **Cards.** 142 kinds, from train tickets to dentist appointments, each with its own moving picture. The agent can also draw new ones. Spending, sending, deleting and publishing take a held press.
-- **Writes first.** The agent looks in quietly a few times a day and writes only when something is worth it. Choose Quiet, Normal or Chatty and your quiet hours in the app, or just tell it. Turn it off with `hermes config set plugins.entries.pip-companion.settings.proactive false` before connecting, or pause the job "Pip checks in". For anything specific, just say it: "remind me on Friday", "every Monday, ask me how the running went".
+- **Writes first.** The agent looks in quietly a few times a day and writes only when something is worth it. Choose Quiet, Normal or Chatty and your quiet hours in the app, or just tell it. Turn it off with `hermes config set plugins.entries.pip-companion.settings.proactive false` before connecting, or pause the job "Pip checks in". 
+- **Reminders** that the phone keeps itself, so they come even when the computer is off. It can ring like an alarm, write, or both.
+
+For anything specific, just say it: "remind me on Friday", "every Monday, ask me how the running went".
+
+## Updating
+
+It updates itself through Hermes' own plugin updates, with the same security scan, a few times a day and never in the middle of an answer. An update that wants new powers waits for your yes in the app. `hermes plugins auto-update off` turns all of that off.
 
 ## Which AI
 

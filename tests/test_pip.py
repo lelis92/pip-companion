@@ -157,7 +157,7 @@ def test_a_reloaded_add_on_keeps_its_phone(tmp_path, monkeypatch):
         for _ in range(4):
             with pytest.raises(asyncio.TimeoutError): await ad._frame(None, {"t": "msg", "id": "x", "n": 1, "c": ""})
     asyncio.run(go())
-    assert told[0] == {"k": "host", "name": "Desk"} and len(looked) == 2 and [m.text for m in got][-1] == "hi" and failed == [True] and "x" not in ad.store.seen()
+    assert {"k": "host", "name": "Desk"} in told and len(looked) == 2 and [m.text for m in got][-1] == "hi" and failed == [True] and "x" not in ad.store.seen()
 
 
 def test_a_check_in_starts_from_what_is_true_now(tmp_path):
@@ -252,3 +252,47 @@ def test_getting_acquainted(tmp_path, monkeypatch):
     assert len(got) == 3 and "Call me Nora." in got[0].text and "remembering things" in got[0].text
     assert "very first" in got[1].channel_prompt and "very first" not in got[2].channel_prompt
     assert s.count("Call them") == 1 and "- Call them Nor." in s and "Remembering things" in s
+
+
+def test_the_tool_list_stays_home(tmp_path, monkeypatch):
+    """Hermes' running list of tools never reaches the phone, and nothing Pip says is mistaken for it."""
+    from pipc import adapter, doing
+    sv = types.SimpleNamespace(data_dir=tmp_path, settings=types.SimpleNamespace(get=lambda k, d=None: False), profiles=types.SimpleNamespace(active="default"))
+    ad = PipAdapter(sv); sent, live = [], []; monkeypatch.setattr(adapter, "deliver", lambda s, m: sent.append(m.text) or types.SimpleNamespace(success=True))
+    async def say(b): live.append(b)
+    ad._live = say; out = lambda x, **k: ad.send(Outbound(chat_id="owner", text=x, **k))
+    log = "\U0001F50E Searching files for (?i)pass(es)?\n\U0001F4D6 Reading outbox.md\n\u270D\uFE0F Writing /home/x/...\n\U0001F4BB terminal\n```\nsha256sum \"/home/x...\n```\n\u2699\uFE0F mcp__shop__orders..."
+    async def go():
+        await ad.processing_started("owner", None); await out("\u2705 Reading list is done.")
+        for n, a in (("search_files", {}), ("terminal", {"command": 'sha256sum "/home/x/y" | sort'}), ("tool_call", {"calls": [{"name": "mcp__gmail__search_threads"}]}), ("mcp__shop__orders", {})): ad._doing(doing.tool(n, a), a)
+        await asyncio.sleep(0); r = await out(log); assert r.success and (await ad.edit("owner", r.message_id, log + "\n" + log, final=True)).success
+        await out("```\nsha256sum \"/home/x...\n```"); await out("\u23F3 Working, 3 min", interim=True)
+        for x in ("\u2705 Done", "\U0001F4D6 Reading outbox.md\nThere was nothing in it.", "```\nrm -rf old\n```", "I'm reading it now.", "- Reading\n- Writing"): await out(x)
+        await ad.processing_finished("owner", None, "success"); ad._doing("terminal", {})
+    asyncio.run(go())
+    assert sent == ["\u2705 Reading list is done.", "\u2705 Done", "\U0001F4D6 Reading outbox.md\nThere was nothing in it.", "```\nrm -rf old\n```", "I'm reading it now.", "- Reading\n- Writing"]
+    says = [b["text"] for b in live if b["k"] == "doing"]
+    assert says == ["I'm looking through some files.", "I'm working on your computer.", "I'm looking at your mail.", "I'm working on it."]
+
+
+def test_your_name(tmp_path):
+    """Asked for a few times at most, never after a no, and replaced rather than piled up."""
+    from pipc import proactive, soul
+    st = Store(tmp_path); assert "What should I call you" in soul.nameless(st) and "what should you call me" in proactive.met("", ["Mail"]) and "what should you call me" not in proactive.met("", [], True)
+    soul.call(st, "Nora"); soul.call(st, "Nor"); assert soul.called(tmp_path) == "Nor" and not soul.nameless(st) and soul.read(tmp_path).count("Call them") == 1
+    assert "Call them Nor." in soul.prompt(tmp_path, {"own": False})
+    two = Store(tmp_path / "b"); assert sum(bool(soul.nameless(two)) for _ in range(9)) == 4
+    three = Store(tmp_path / "c"); soul.call(three, "-"); assert not soul.nameless(three) and not soul.called(three.dir)
+
+
+def test_updates_wait_for_a_yes(tmp_path, monkeypatch):
+    """An update that wants new powers is only ever applied after the phone says yes to that very version."""
+    from pipc import adapter, renew
+    assert renew.newer("0.10.0", "0.9.9") and not renew.newer("0.9.0", "0.9.0") and not renew.newer("0", "0.1") and renew.VERSION != "0"
+    sv = types.SimpleNamespace(data_dir=tmp_path, settings=types.SimpleNamespace(get=lambda k, d=None: False), profiles=types.SimpleNamespace(active="default"))
+    ad = PipAdapter(sv); told, did = [], []; monkeypatch.setattr(ad, "_tell", lambda b, push=False: told.append(b)); monkeypatch.setattr(renew, "apply", lambda yes=False: did.append(yes) or ("done", ""))
+    async def go():
+        await ad._take("a", {"k": "half", "yes": "9.9"}); assert not did
+        ad.news = {"new": "9.9", "how": "asks", "what": "tools: x"}; await ad._take("b", {"k": "half", "yes": "9.8"}); assert not did and told[-2]["what"] == "tools: x"
+        await ad._take("c", {"k": "half", "yes": "9.9"}); assert did == [True] and "how" not in told[-2]
+    asyncio.run(go())

@@ -45,12 +45,15 @@ FIRST = "This is the very first thing they say to you in this app. Answer what t
 WRAP = re.compile(r"^Cronjob Response: .*?\n\(job_id: [^)]*\)\n-+\n+(.*?)(?:\n+To stop or manage this job.*)?$", re.S)
 
 
-def met(name: str, wants: list[str]) -> str:
+UNKNOWN = " (You don't know what to call me yet. Unless your memory says, let that be your one question: what should you call me?)"
+
+
+def met(name: str, wants: list[str], shy: bool = False) -> str:
     """How the first conversation opens once they have introduced themselves."""
     said = [f"Call me {name}."] if name else []
     if wants:
         said.append(f"I'd like help with: {', '.join(wants).lower()}.")
-    return MET.format(" ".join(said)) if said else HELLO
+    return (MET.format(" ".join(said)) if said else HELLO) + ("" if name or shy else UNKNOWN)
 
 
 def times(p: dict) -> str:

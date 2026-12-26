@@ -34,7 +34,7 @@ class Store:
         self._write("device.json", d)
 
     def forget(self) -> None:
-        for name in ("device.json", "seen.json", "app.json", "cards.json", "prefs.json", "watch.json", "alarms.json", "bell.json"):
+        for name in ("device.json", "seen.json", "app.json", "cards.json", "prefs.json", "watch.json", "alarms.json", "bell.json", "name.json"):
             self._drop(name)
         for mid in self.left():
             self.unleave(mid)

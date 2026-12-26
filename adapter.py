@@ -4,7 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 import aiohttp
 from hermes_sdk.platform import ApprovalCard, Attachment, ChatInfo, ClarifyCard, Inbound, Media, Outbound, Receipt
-from . import bells, cards, naming, proactive, relay, soul
+from . import bells, cards, doing, naming, proactive, relay, renew, soul
 from .seal import Channel, unb64
 from .store import Store
 
@@ -79,6 +79,15 @@ def show_prefs(store: Store) -> None:
         relay.send(store, {"k": "prefs"} | store.prefs(), patience=0)
 
 
+LIVE: set["PipAdapter"] = set()
+
+
+def started(name: str, args) -> None:
+    """A tool begins, somewhere in an agent's own thread, for the chat on the phone."""
+    for a in list(LIVE):
+        a.loop.call_soon_threadsafe(a._doing, doing.tool(name, args), args)
+
+
 class PipAdapter:
     def __init__(self, services) -> None:
         self.services, self.store = services, Store(services.data_dir)
@@ -86,6 +95,8 @@ class PipAdapter:
         self.store.name = str(services.settings.get("name", "") or "")
         self.proactive, self.profile = bool(services.settings.get("proactive", True)), services.profiles.active
         self.stuck: dict[str, int] = {}; self.mood = ""; self.spoken: list[str] = []; self.fresh = False
+        self.busy = False; self.tools: set[str] = set(); self.commands: list[str] = []; self.logs: set[str] = set()
+        self.nudge = asyncio.Event(); self.news: dict = {}; self.keeper: asyncio.Task | None = None
         self.task: asyncio.Task | None = None
         self.ws: aiohttp.ClientWebSocketResponse | None = None
         self.ch: Channel | None = None
@@ -94,17 +105,59 @@ class PipAdapter:
 
     async def connect(self, dispatch, *, report_failure, is_reconnect: bool, report_status) -> bool:
         self.dispatch, self.status, self.failed = dispatch, report_status, report_failure
-        self.task = asyncio.create_task(self._run())
+        self.loop = asyncio.get_running_loop(); LIVE.add(self)
+        self.task = asyncio.create_task(self._run()); self.keeper = asyncio.create_task(self._keep())
         return True
 
     async def disconnect(self) -> None:
-        if self.task:
-            self.task.cancel()
-            await asyncio.gather(self.task, return_exceptions=True)
+        LIVE.discard(self)
+        for t in (self.task, self.keeper):
+            if t:
+                t.cancel(); await asyncio.gather(t, return_exceptions=True)
         self.ws = None
 
     async def get_chat_info(self, chat_id: str) -> ChatInfo:
         return ChatInfo("Pip", "dm")
+
+    # ---- what he is doing, and staying up to date
+    def _doing(self, name: str, args) -> None:
+        if not self.busy:
+            return
+        self.tools.add(name)
+        if name in ("terminal", "execute_code"):
+            self.commands = [*self.commands, *[str(args.get(k)).strip() for k in ("command", "code") if args.get(k)]][-40:]
+        if name != "clarify":
+            self.saying = asyncio.create_task(self._live({"k": "doing", "text": doing.words(name)}))
+
+    def _half(self) -> dict:
+        return {"k": "half", "v": renew.VERSION, "of": "Hermes"} | self.news
+
+    async def _keep(self) -> None:
+        """Look for a newer half now and then, and when the phone asks. Never in the middle of an answer."""
+        wait = 90.0
+        while True:
+            try:
+                await asyncio.wait_for(self.nudge.wait(), wait)
+            except asyncio.TimeoutError:
+                pass
+            self.nudge.clear(); wait = 6 * 3600.0; dev = self.store.device()
+            if not dev:
+                continue
+            try:
+                async with aiohttp.ClientSession(trust_env=True) as s, s.get(dev["relay"] + "/halves.json", timeout=aiohttp.ClientTimeout(total=20)) as r:
+                    there = str((await r.json(content_type=None)).get("hermes", "0")) if r.status == 200 else "0"
+            except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, AttributeError):
+                wait = 1800.0; continue
+            if not renew.newer(there) or self.news.get("new") == there:
+                continue
+            while self.busy:
+                await asyncio.sleep(5)
+            how, what = await asyncio.to_thread(renew.apply)
+            log.info("Pip: update to %s: %s", there, how)
+            if how in ("asks", "look"):
+                self.news = {"new": there, "how": how, "what": what}; await asyncio.to_thread(self._tell, self._half())
+            elif how in ("later", "failed"):
+                wait = 1800.0
 
     async def _run(self) -> None:
         if self.proactive and self.store.device():
@@ -204,6 +257,7 @@ class PipAdapter:
             await asyncio.to_thread(self._tell, {"k": "settled", "ref": b.get("ref"), "ok": ok, "value": b.get("value")})
         elif kind == "app":
             first = self.store.app() == 0; self.store.save_app(int(b["v"]))
+            await asyncio.to_thread(self._tell, self._half()); await asyncio.to_thread(self._tell, {"k": "you", "name": soul.called(self.store.dir)})
             await asyncio.to_thread(self._tell, {"k": "host", "name": naming.computer(self.store.name, self.profile)})
             await asyncio.to_thread(self._tell, {"k": "prefs"} | self.store.prefs())
             if self.proactive:
@@ -213,12 +267,22 @@ class PipAdapter:
         elif kind == "met":
             name, wants = " ".join(str(b.get("name", "")).split())[:40], [" ".join(str(w).split())[:60] for w in (b.get("wants") or [])[:8]]
             await asyncio.to_thread(soul.know, self.store.dir, name, wants)
+            if b.get("shy") and not name:
+                soul.call(self.store, "-")
             if self.proactive:
                 await asyncio.to_thread(self._look)
             if b.get("spoke"):
                 self.fresh = True
             else:
-                await self._hear(Inbound(chat_id=CHAT, user_id=USER, text=proactive.met(name, wants), message_id=mid, user_name="Owner", media=(), kind="text"))
+                await self._hear(Inbound(chat_id=CHAT, user_id=USER, text=proactive.met(name or soul.called(self.store.dir), wants, bool(b.get("shy"))), message_id=mid, user_name="Owner", media=(), kind="text"))
+        elif kind == "half":
+            if b.get("yes") and self.news.get("how") == "asks" and b["yes"] == self.news.get("new"):
+                self.news = {}; how, _ = await asyncio.to_thread(renew.apply, True); log.info("Pip: agreed update: %s", how)
+                if how not in ("done", "same"):
+                    self.news = {"new": b["yes"], "how": "look", "what": ""}
+            elif b.get("go"):
+                self.nudge.set()
+            await asyncio.to_thread(self._tell, self._half()); await asyncio.to_thread(self._tell, {"k": "you", "name": soul.called(self.store.dir)})
         elif kind == "alarms":
             await asyncio.to_thread(bells.heard, self.store, b.get("items") or [])
         elif kind == "prefs":
@@ -247,7 +311,8 @@ class PipAdapter:
     async def _hear(self, m: Inbound) -> None:
         """Hand a message to the agent, together with who it is when it answers here."""
         who = await asyncio.to_thread(soul.prompt, self.store.dir, self.store.prefs(), True, self.mood)
-        await self.dispatch(replace(m, channel_prompt=f"{who}\n\n{proactive.FIRST}" if self.fresh else who))
+        ask = "" if m.kind == "command" else await asyncio.to_thread(soul.nameless, self.store)
+        await self.dispatch(replace(m, channel_prompt="\n\n".join(x for x in (who, ask, proactive.FIRST if self.fresh else "") if x)))
         self.fresh = False
 
     def _look(self) -> None:
@@ -301,9 +366,17 @@ class PipAdapter:
             # the words belong to the recording they came from, not in a message of their own
             await asyncio.to_thread(self._tell, {"k": "heard", "of": self.spoken.pop(0), "text": e.group(1)})
             return Receipt(success=True, message_id=uuid.uuid4().hex)
+        if p is None and doing.is_log(m.text, self.tools, self.commands):
+            # Hermes' list of tools is for engineers; the phone has already been told in words
+            mid = uuid.uuid4().hex; self.logs.add(mid)
+            return Receipt(success=True, message_id=mid)
+        if p is None and m.interim and m.text.lstrip().startswith("\u23F3"):  # "still working, 3 min"; the face shows that
+            log.debug("Pip: kept a status line to itself"); return Receipt(success=True, message_id=uuid.uuid4().hex)
         return await asyncio.to_thread(deliver, self.store, m)
 
     async def edit(self, chat_id: str, message_id: str, text: str, *, final: bool) -> Receipt:
+        if message_id in self.logs:
+            return Receipt(success=True, message_id=message_id)
         mood, text = soul.feel(text)
         body = {"k": "edit", "of": message_id, "text": text, "final": final} | ({"mood": mood} if mood else {})
         if not final:
@@ -320,7 +393,9 @@ class PipAdapter:
         await self._live({"k": "busy", "on": active})
 
     async def processing_started(self, chat_id: str, message_id: str | None) -> None:
+        self.busy = True; self.tools.clear(); self.commands = []; self.logs.clear()
         await self._live({"k": "busy", "on": True})
 
     async def processing_finished(self, chat_id: str, message_id: str | None, outcome: str) -> None:
+        self.busy = False
         await self._live({"k": "busy", "on": False, "how": outcome})

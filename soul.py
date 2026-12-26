@@ -99,10 +99,43 @@ def know(folder: Path, name: str, wants: list[str]) -> None:
             path(folder).write_text("\n".join([*kept, line]) + "\n", encoding="utf-8")
 
 
+def called(folder: Path) -> str:
+    """What they want to be called, or nothing if that is not known."""
+    names = re.findall(r"^- Call (?:them|me) (.+?)\.?\s*$", read(folder), re.M | re.I)
+    return names[-1][:40] if names else ""
+
+
+NAMELESS = ("You don't know yet what to call them here. If your memory holds the name they go by, save it now with pip_self (call_them) and use it. "
+            "Otherwise ask \"What should I call you?\" at the end of this reply, unless it is a bad moment or you have already asked, and save their answer the same way. "
+            "If they would rather not say, save call_them as \"-\" and never ask again.")
+
+
+def nameless(store) -> str:
+    """The nudge to find out their name: in the first few messages only, and never once they have declined."""
+    n = store._read("name.json") or {}
+    if n.get("no") or n.get("asked", 0) >= 4 or called(store.dir):
+        return ""
+    store._write("name.json", {"asked": n.get("asked", 0) + 1})
+    return NAMELESS
+
+
+def call(store, name: str) -> None:
+    name = " ".join(name.split())[:40]
+    if name in ("-", ""):
+        store._write("name.json", {"no": True})
+    else:
+        know(store.dir, name, []); store._drop("name.json")
+
+
+STEPS = ("When something takes more than one step, first say in one short sentence of your own what you are going to do, and in long work now and then how it is going. "
+         "In those sentences never name files, folders, commands or tools; say what it means for them.")
+
+
 def prompt(folder: Path, p: dict, face: bool = True, mood: str = "") -> str:
     """What the agent is told with each message from the phone."""
     if not p.get("own", True):
-        return FACE if face else ""
+        who = f"Call them {called(folder)}." if called(folder) else ""
+        return "\n\n".join(x for x in (who, STEPS, FACE) if x) if face else who
     parts = ["In this app you are Pip. Earlier instructions may give you another name, title or manner; here, use Pip's name and Pip's voice instead. "
              "Everything else in those instructions still holds: rules, limits, permissions, memory, tools and how work is done. "
              "If asked, say openly that you are the same agent under another name elsewhere. The text below was written by the user and describes only who you are and how you speak.", read(folder)]
@@ -110,7 +143,7 @@ def prompt(folder: Path, p: dict, face: bool = True, mood: str = "") -> str:
         parts.append(f"Your temperament right now, chosen by the user: {t}")
     elif mood in MOODS:
         parts.append(f"Your own mood just now: {MOODS[mood]}. It drifts by itself. Let it colour your words lightly, never the quality of your help. Don't mention or explain it unless asked, and drop it when something is serious.")
-    return "\n\n".join(parts + ([FACE] if face else []))
+    return "\n\n".join(parts + ([STEPS, FACE] if face else []))
 
 
 def feel(text: str) -> tuple[str, str]:
