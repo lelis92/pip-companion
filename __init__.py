@@ -59,6 +59,7 @@ plugin.platform(Platform(
         "When they mention something open without a clear time (a reply they await, a promise, a worry), put it on your list with pip_watch. "
         "They should never have to know what a cron job is. "
         "You can act on their phone with pip_phone: open apps and links, play and steer music, set alarms and timers, read and add calendar events, the torch and volume, "
+        "their Gmail and Google Calendar if they connected them in Pip (prefer your own connections to those if you have them), "
         "and, if they switched it on, use the screen of any app. When they ask for something on the phone, do it there instead of explaining how.")),
 ))
 
@@ -137,14 +138,17 @@ pip_remind.__doc__ = bells.GUIDE
 plugin.tool(pip_remind, emoji="🟡", summary="Remind the user on their phone")
 
 
-def pip_phone(call: ToolCall, act: Literal["open", "apps", "music", "alarm", "timer", "calendar", "torch", "volume", "battery", "screen", "abilities"],
-              do: Literal["", "play", "pause", "resume", "next", "previous", "now", "set", "show", "list", "add", "on", "off", "get", "up", "down", "read", "tap", "type", "scroll", "back", "home"] = "",
+def pip_phone(call: ToolCall, act: Literal["open", "apps", "music", "alarm", "timer", "calendar", "mail", "torch", "volume", "battery", "screen", "abilities", "play"],
+              do: Literal["", "play", "pause", "resume", "next", "previous", "now", "set", "show", "list", "add", "on", "off", "get", "up", "down", "read", "tap", "type", "scroll", "back", "home",
+                          "free", "change", "delete", "new", "search", "draft", "send", "breathe", "garden", "sky", "sand", "hum", "remember"] = "",
               name: str = "", link: str = "", query: str = "", text: str = "", at: str = "", end: str = "", minutes: float = 0, days: int = 0, repeat: list[str] | None = None,
               place: str = "", level: int = -1, stream: Literal["", "media", "ring", "alarm"] = "", target: str = "", direction: Literal["", "up", "down", "left", "right"] = "",
-              enter: bool = False, approval: str = "") -> str:
+              enter: bool = False, approval: str = "", to: str = "", cc: str = "", subject: str = "", body: str = "", id: str = "", account: str = "",
+              guests: str = "", where: Literal["", "phone", "google"] = "", zone: str = "", calendar: str = "") -> str:
     try:
         return hands.phone(_store(call.services), act, do=do, name=name, link=link, query=query, text=text, at=at, end=end, minutes=minutes, days=days, repeat=repeat,
-                           place=place, level=level, stream=stream, target=target, direction=direction, enter=enter, approval=approval)
+                           place=place, level=level, stream=stream, target=target, direction=direction, enter=enter, approval=approval,
+                           to=to, cc=cc, subject=subject, body=body, id=id, account=account, guests=guests, where=where, zone=zone, calendar=calendar)
     except relay.RelayError as e:
         return f"Not sent: {e}"
 

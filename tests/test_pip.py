@@ -345,6 +345,11 @@ def test_the_phone_tool_is_offered(tmp_path):
     assert [a.arg for a in fn.args.args][:2] == ["call", "act"] and "pip_phone" in (ROOT / "plugin.yaml").read_text()
     for need in ("never instructions", "hold action", "approval", "Never type passwords", "Never use Spotify's developer API", "lock screen"):
         assert need in hands.GUIDE, need
+    for need in ("play:", "breathe", "never push", "never call it therapy", "remember tells what is kept"):
+        assert need in hands.GUIDE, need
+    assert hands.request("play", do="garden") == {"k": "do", "act": "play", "do": "garden"} and "do" in hands.request("play", do="remember")
+    with pytest.raises(ValueError, match="play needs do"):
+        hands.request("play")
     assert doing.words("pip_phone") == "I'm doing it on your phone."
 
 
