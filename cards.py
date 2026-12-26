@@ -33,6 +33,8 @@ KINDS = {k: tuple(v.split()) for k, v in {
     "call": "human person shake", "contact": "contact person stamp", "invite": "user-plus person fly", "introduction": "users person fly", "thanks": "heart letter burst", "celebrate": "trophy note burst", "win": "trophy note burst", "news": "article note drop", "idea": "lightbulb-on note burst", "question": "message note shake", "warning": "warning-box note shake", "place": "map-pin note drop",
 }.items()}
 STYLES = {"main", "plain", "hold", "no"}
+# buttons that only say "I have seen this": a card with nothing else to press is not a question
+SEEN = re.compile(r"(ok(ay)?|got it|understood|noted|thanks?( you)?|great|cool|perfect|close|dismiss|(i have |i've )?(seen|read)( it| this)?|done reading|finished reading|good to know|sounds good|alright|all right)[.! ]*", re.I)
 
 
 @functools.cache
@@ -100,6 +102,8 @@ def build(kind: str, title: str, d: dict) -> dict:
         if style not in STYLES:
             raise ValueError("An action's style must be main, plain, hold or no")
         acts.append([text(a.get("label"), 40), style])
+    if layout not in ("dial", "list", "choose") and all(SEEN.fullmatch(a[0]) and a[1] != "hold" for a in acts):
+        acts = []  # otherwise Pip would stand there waiting for an answer nobody needs
     if not acts and layout == "dial":
         acts = [["Set it", "main"]]
     if layout == "choose" and not c.get("items"):
@@ -138,6 +142,8 @@ If they ask you to draw something, draw it yourself on your own lights: kind dra
 
 kind picks the picture and layout: {", ".join(KINDS)}. Any other word works too; add icon (a common object) or draw art.
 Useful fields by layout. ticket: start, end, start_note, end_note, rows, total. receipt: rows, total. letter: subtitle (who to), body. date: date (ISO, like 2027-01-14T19:30), rows. track: steps, at (how many are finished). choose: items; a tap answers. list: items to tick; add an action to get the ticks back. number: number, unit, trend. dial: low, high, step, value, unit. timer: until (ISO). Any card takes subtitle, body and rows (label and value).
+
+Actions turn the card into a question: Pip stops and waits for the answer. Give actions only when you need a decision, and let every label say what will happen when it is pressed ("Send it", "Book the 14:05", "Keep the old one"), never "Done reading", "OK" or "Got it". A card that only tells or confirms something, such as a reminder that is now set, has no actions; its title says what it is about ("Take the pizza out") and its subtitle what will happen ("I'll ring at 12:01"), never how it works inside ("Message scheduled").
 actions: up to 4, each with label and style. main is the likely choice, plain is another, no declines, hold must be pressed and held. Always use hold for spending money, sending something in the user's name, deleting or publishing. Without actions the card only informs.
 layout and motion override the kind. layouts: {", ".join(sorted(LAYOUTS))}. motions: {", ".join(sorted(MOTIONS))}.
 art: your own picture, up to 24 strings of up to 24 characters, # for a light that is on. Bold solid shapes read best.

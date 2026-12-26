@@ -365,3 +365,11 @@ def test_pictures_come_from_public_places_only(monkeypatch):
         assert not pictures._public(bad), bad
         with pytest.raises(ValueError): pictures.fetch(bad)
     assert pictures.kind(b"\x89PNG\r\n\x1a\n") == "png" and pictures.kind(b"<html>") == "" and pictures.kind(b"RIFF0000WEBPVP8 ") == "webp" and pictures.kind(b"<svg") == ""
+
+
+def test_a_card_that_only_tells_is_not_a_question():
+    from pipc import cards
+    b = lambda k, *a, **d: cards.build(k, "X", d | {"actions": [{"label": l, "style": s} for l, s in a]})["actions"]
+    assert b("reminder", ("Done reading", "main"), until="2099-01-01T09:00") == [] and b("note", ("Got it!", "main"), ("Thanks", "plain")) == []
+    assert len(b("email", ("Send it", "hold"), ("OK", "plain"))) == 2, "a real choice keeps all its buttons"
+    assert len(b("medicine", ("Done", "main"))) == 1 and len(b("todo", ("OK", "main"), items=[{"label": "a"}])) == 1 and len(b("sign", ("OK", "hold"))) == 1
