@@ -1,7 +1,7 @@
 """Pip writes first, without anyone setting up a schedule: a few quiet looks a day that usually end in silence."""
 import logging, re, time
 from datetime import datetime
-from .soul import FEELINGS
+from .soul import DAYS, FEELINGS
 
 log = logging.getLogger(__name__)
 NAME = "Pip checks in"
@@ -36,7 +36,8 @@ LEVEL = {"quiet": "How much they want to hear: Quiet. Write only about something
          "normal": "How much they want to hear: Normal. Silence is a good and common answer.",
          "chatty": "How much they want to hear: Chatty. They like your company and expect a few messages a day. If you have written nothing in the last five hours or so, write now. "
                    "It need not be useful: something you wondered about, how a thing they were doing turned out, a small thought about something they care about. If you wrote more recently than that, write only for a good reason."}
-FEELING = "If you write, begin with how it feels to say it, as one tag in double square brackets from this list; it moves your face and is never shown: {}. No tag with [SILENT]."
+FEELING = ("If you write, begin with how it feels to say it, as one tag in double square brackets from this list; it moves your face and is never shown: {}. "
+           "If you already know what kind of day they are having, you may add one of these after a comma: {}. No tag with [SILENT].")
 HELLO = ("(Pip just connected on my phone. Say hello in your own voice, in two or three short sentences. If you know me, mention one real thing you could keep an eye on for me; "
          "if you don't, ask me one easy question. Tell me I can just say things like \"remind me on Friday\". Do not use tools.)")
 MET = ("(We have just met in the Pip app on my phone. {} Now it's your turn: two or three short sentences in your own voice. If you know me from memory, name one real thing you could do for me soon that fits this; "
@@ -66,7 +67,7 @@ def times(p: dict) -> str:
 
 
 def ask(p: dict, soul: str = "") -> str:
-    return "\n\n".join(x for x in (soul, PROMPT, LEVEL[p["reach"]], FEELING.format(", ".join(FEELINGS))) if x)
+    return "\n\n".join(x for x in (soul, PROMPT, LEVEL[p["reach"]], FEELING.format(", ".join(FEELINGS), ", ".join(DAYS))) if x)
 
 
 def start(p: dict, soul: str = "") -> None:

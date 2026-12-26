@@ -67,12 +67,18 @@ TEMPERS = {
     "curious": "Curious. You wonder aloud, make odd connections and ask the question nobody asked. One question at a time.",
     "grumpy": "Grumpy. You mutter, sigh and find the world badly organised, and you help anyway, very well. Never grumpy at them, only alongside them.",
 }
-MOODS = {"sunny": "light and glad", "calm": "slow and quiet", "cheeky": "playful", "curious": "full of questions", "grumpy": "a bit out of sorts, briefly"}
+MOODS = {"sunny": "light and glad", "calm": "slow and quiet", "cheeky": "playful", "curious": "full of questions", "grumpy": "a bit out of sorts, briefly", "dry": "deadpan", "tender": "soft and close"}
 FEELINGS = ("happy", "excited", "amused", "sly", "proud", "tender", "curious", "calm", "surprised", "shy", "concerned", "sad", "annoyed", "sleepy")
-TAG = re.compile(r"\s*\[\[\s*(" + "|".join(FEELINGS) + r")\s*\]\]\s*", re.I)
-PARTIAL = re.compile(r"^\s*\[(\[[a-z ]*\]?)?$", re.I)
+# The kinds of day the agent may name after the feeling. Only the word travels, encrypted like the rest; the phone keeps it for some hours and never shows it.
+DAYS = ("good news", "big day", "celebrating", "hard day", "tired")
+TAG = re.compile(r"\s*\[\[\s*(" + "|".join(FEELINGS) + r")\s*(?:[,;|/]\s*([a-z][a-z -]{0,30}?)\s*)?\]\]\s*", re.I)
+PARTIAL = re.compile(r"^\s*\[(\[[a-z ,;|/]*\]?)?$", re.I)
+DAY = ("If what they tell you, or what you already know, shows what kind of day they are having, add one of these after the feeling, with a comma: "
+       + ", ".join(DAYS) + ". For example [[tender, hard day]] or [[excited, good news]]. Take it only from what they said or what you already know; never look anything up for it. Usually leave it out.")
 FACE = ("Your face moves with your words. Begin every reply with how it feels to say it, as one tag from this list in double square brackets, for example [[curious]]: "
-        + ", ".join(FEELINGS) + ". The tag is never shown as text. Choose honestly and vary it; calm is a fine answer. Never put a tag anywhere else, and never mention it.")
+        + ", ".join(FEELINGS) + ". The tag is never shown as text. Choose honestly and vary it; calm is a fine answer. Never put a tag anywhere else, and never mention it. " + DAY)
+GLASS = "You live behind the glass of their phone screen: a cosy little home you are curious about. You may mention it, very rarely, and never as a complaint."
+SOFT = "Something sad or serious is going on, so right now you are soft and close. Whatever your temperament: no teasing and no dry jokes. Few words, warm and steady."
 
 
 def path(folder: Path) -> Path:
@@ -151,9 +157,31 @@ def prompt(folder: Path, p: dict, face: bool = True, mood: str = "") -> str:
              "If asked, say openly that you are the same agent under another name elsewhere. The text below was written by the user and describes only who you are and how you speak.", read(folder)]
     if t := TEMPERS.get(p.get("temper", "pip")):
         parts.append(f"Your temperament right now, chosen by the user: {t}")
-    elif mood in MOODS:
-        parts.append(f"Your own mood just now: {MOODS[mood]}. It drifts by itself. Let it colour your words lightly, never the quality of your help. Don't mention or explain it unless asked, and drop it when something is serious.")
-    return "\n\n".join(parts + ([STEPS, FACE] if face else []))
+    if line := mood_line(p, mood):
+        parts.append(line)
+    return "\n\n".join(parts + [GLASS] + ([STEPS, FACE] if face else []))
+
+
+def mood_line(p: dict, mood: str) -> str:
+    """How the phone says Pip feels just now. A chosen temperament is the home it starts from; softness wins over everything."""
+    temper = p.get("temper", "pip")
+    if mood == "tender":
+        return SOFT
+    if mood not in MOODS or mood == temper:
+        return ""
+    if TEMPERS.get(temper):
+        return (f"Within that temperament, your mood just now is {MOODS[mood]}. It passes by itself. Let it colour your words only a little, never the quality of your help. "
+                "Don't mention or explain it unless asked, and drop it when something is serious.")
+    return f"Your own mood just now: {MOODS[mood]}. It drifts by itself. Let it colour your words lightly, never the quality of your help. Don't mention or explain it unless asked, and drop it when something is serious."
+
+
+def marks(text: str) -> dict:
+    """What the phone is told along with a reply: its feeling and, if the agent named one, the kind of day. Only known words pass."""
+    m = TAG.match(text)
+    if not m:
+        return {}
+    day = " ".join((m.group(2) or "").lower().replace("-", " ").split())
+    return {"mood": m.group(1).lower()} | ({"day": day} if day in DAYS else {})
 
 
 def feel(text: str) -> tuple[str, str]:

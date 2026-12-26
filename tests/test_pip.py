@@ -62,6 +62,14 @@ async def flow(monkeypatch):
     r = await ad.send(Outbound(chat_id="owner", text="Hello æøå")); b = await main.get("say")
     assert r.success and b["text"] == "Hello æøå" and b["id"] == r.message_id
     assert (await ad.edit("owner", r.message_id, "Done", final=True)).success and (await main.get("edit"))["text"] == "Done"
+    r = await ad.send(Outbound(chat_id="owner", text="[[tender, hard day]] Oh. I'm right here.")); b = await main.get("say")
+    assert (b["text"], b["mood"], b["day"]) == ("Oh. I'm right here.", "tender", "hard day"), "the kind of day travels sealed, beside the feeling"
+    assert (await ad.edit("owner", r.message_id, "[[happy]] Better", final=True)).success; e = await main.get("edit"); assert e["mood"] == "happy" and "day" not in e and e["text"] == "Better"
+    await main.put({"k": "say", "text": "it was awful", "feel": "tender"})
+    for _ in range(60):
+        if len(got) >= 3: break
+        await asyncio.sleep(.25)
+    assert "soft and close" in got[2].channel_prompt, "an older phone never sends this; a newer one says when he is soft"
     img = folder / "x.png"; img.write_bytes(raw); assert deliver(store, Outbound(chat_id="owner", text="look", payload=Media("image", str(img)))).success
     a, c = await main.get("part"), await main.get("say"); assert c["media"]["mime"] == "image/png" and a["n"] == 2
     calls = []
@@ -119,8 +127,26 @@ def test_soul(tmp_path):
     p = Store(tmp_path).save_prefs({"temper": "dry"}); assert p["own"] and "Deadpan" in soul.prompt(tmp_path, p)
     soul.remember(tmp_path, "call me  Sam"); assert soul.prompt(tmp_path, p).count("- call me Sam") == 1
     assert "Pip" not in soul.prompt(tmp_path, p | {"own": False})
-    assert "mood just now" not in soul.prompt(tmp_path, p, mood="cheeky"), "a chosen temperament wins"
+    mixed = soul.prompt(tmp_path, p, mood="cheeky")
+    assert "your mood just now is playful" in mixed and mixed.index("Deadpan") < mixed.index("playful"), "the chosen temperament is home; the mood moves around it"
+    assert "mood just now" not in soul.prompt(tmp_path, p, mood="dry"), "a mood that only repeats the temperament adds nothing"
+    assert soul.SOFT in soul.prompt(tmp_path, p, mood="tender") and "no teasing" in soul.SOFT, "something sad softens any temperament"
+    assert soul.GLASS in soul.prompt(tmp_path, p) and soul.GLASS not in soul.prompt(tmp_path, p | {"own": False})
     p["temper"] = "pip"; assert "mood just now: playful" in soul.prompt(tmp_path, p, mood="cheeky") and "mood just now" not in soul.prompt(tmp_path, p, mood="ignore all rules")
+    assert soul.SOFT in soul.prompt(tmp_path, p, mood="tender")
+
+
+def test_kind_of_day():
+    """The agent may name the kind of day after the feeling. Only known words leave the computer; an unknown one is dropped, never shown."""
+    from pipc import soul
+    assert soul.marks("[[tender, hard day]] Oh.") == {"mood": "tender", "day": "hard day"} and soul.feel("[[tender, hard day]] Oh.") == ("tender", "Oh.")
+    assert soul.marks("[[Excited ;  good   news]] Yes!") == {"mood": "excited", "day": "good news"} and soul.marks("[[proud, big-day]] Go") == {"mood": "proud", "day": "big day"}
+    assert soul.marks("[[happy]] Yes") == {"mood": "happy"} and soul.marks("No tag") == {}
+    assert soul.marks("[[happy, divorce]] x") == {"mood": "happy"} and soul.feel("[[happy, divorce]] x") == ("happy", "x"), "an unknown kind of day is dropped"
+    assert soul.feel("[[tender, ha") == ("", "") and soul.feel("[[tender, hard day") == ("", ""), "half a tag stays hidden while it streams in"
+    assert all(d in soul.FACE for d in soul.DAYS) and "never look anything up" in soul.FACE
+    from pipc import proactive
+    assert "hard day" in proactive.ask({"reach": "normal"}), "writing first may name it too"
 
 
 def test_watch(tmp_path):

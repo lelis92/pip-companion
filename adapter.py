@@ -27,7 +27,7 @@ def deliver(store: Store, m: Outbound) -> Receipt:
         return Receipt(success=False, error="No phone is paired with Pip", permanent=True)
     ch, url, mid = Channel(unb64(dev["secret"])), dev["relay"], uuid.uuid4().hex
     plain = proactive.unwrap(m.text); mood, words = soul.feel(plain)
-    body = {"k": "say", "text": words, "at": int(time.time() * 1000), "first": m.origin is not None} | ({"mood": mood} if mood else {})
+    body = {"k": "say", "text": words, "at": int(time.time() * 1000), "first": m.origin is not None} | soul.marks(plain)
     try:
         p = m.payload
         if isinstance(p, ApprovalCard):
@@ -397,8 +397,8 @@ class PipAdapter:
     async def edit(self, chat_id: str, message_id: str, text: str, *, final: bool) -> Receipt:
         if message_id in self.logs:
             return Receipt(success=True, message_id=message_id)
-        mood, text = soul.feel(text)
-        body = {"k": "edit", "of": message_id, "text": text, "final": final} | ({"mood": mood} if mood else {})
+        extra = soul.marks(text); mood, text = soul.feel(text)
+        body = {"k": "edit", "of": message_id, "text": text, "final": final} | extra
         if not final:
             await self._live(body)
             return Receipt(success=True, message_id=message_id)
