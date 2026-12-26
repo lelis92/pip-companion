@@ -373,3 +373,29 @@ def test_a_card_that_only_tells_is_not_a_question():
     assert b("reminder", ("Done reading", "main"), until="2099-01-01T09:00") == [] and b("note", ("Got it!", "main"), ("Thanks", "plain")) == []
     assert len(b("email", ("Send it", "hold"), ("OK", "plain"))) == 2, "a real choice keeps all its buttons"
     assert len(b("medicine", ("Done", "main"))) == 1 and len(b("todo", ("OK", "main"), items=[{"label": "a"}])) == 1 and len(b("sign", ("OK", "hold"))) == 1
+
+
+def test_hermes_speaks_through_pip(tmp_path, monkeypatch):
+    """What Hermes says about itself is said in Pip's words or kept quiet; an answer of the agent is never touched."""
+    from pipc import plainly, adapter as ap
+    note = "\U0001F4BE Self-improvement review: Background review may not delete memory entries unattended. The proposed batch was staged for your approval \u2014 review it with /memory pending (approve to apply, discard to drop)."
+    assert plainly.said(note) == (plainly.NOTES, plainly.ASK)
+    for quiet in ("\U0001F4BE Self-improvement review: Memory updated", "\u26A0\uFE0F Empty response from model \u2014 retrying (1/3) in 2s", "\U0001F5DC\uFE0F Compressed 80 \u2192 20 messages, retrying...", "\u23E9 Steered into current run. Your message arrives after the next tool call.", "\U0001F4A1 First-time tip \u2014 I queued your message"):
+        assert plainly.said(quiet) == (plainly.HUSH, ""), quiet
+    for loud in ("\u23F1\uFE0F The AI model service is rate-limiting requests. Wait a moment, then use /retry.", "\u26A0\uFE0F Something went wrong and I couldn't finish this reply. Use /retry to try again", "\u26A0\uFE0F Sign-in to the AI model service failed. Use /login", "\u26A1 Stopped. You can continue this session.", "\u231B Approval timed out after 5 minutes \u2014 the command was NOT run."):
+        how, words = plainly.said(loud); assert how == plainly.SAY and "/retry" not in words and "model" not in words, loud
+    for real in ("Stopped. The washing machine is done.", "\u26A0\uFE0F Your train is late: 14:32 instead of 14:05.", "Something went wrong and I couldn't finish the booking, their site is down.", "\U0001F382 Nora turns nine tomorrow!", "\u2705 Sent it to Marta.", "Memory updated: you like tea.", "\u26A0\uFE0F The milk is off"):
+        assert plainly.said(real) is None, real
+    async def go():
+        sv = types.SimpleNamespace(data_dir=tmp_path, settings=types.SimpleNamespace(get=lambda k, d=None: False), profiles=types.SimpleNamespace(active="default"))
+        ad = PipAdapter(sv); sent, got = [], []
+        monkeypatch.setattr(ap, "deliver", lambda st, m: sent.append(m.text) or ap.Receipt(success=True, message_id="x"))
+        async def hear(m): got.append(m)
+        ad.dispatch = hear
+        await ad.send(Outbound(chat_id="owner", text=note)); await ad.send(Outbound(chat_id="owner", text=note)); assert sent == [plainly.ASK], "asked once a week at most"
+        await ad.send(Outbound(chat_id="owner", text="Hello!")); assert sent[-1] == "Hello!"
+        say = lambda t: ad._take("m" + t, {"k": "say", "text": t})
+        await say("what happened?"); assert "Self-improvement review" in got[-1].channel_prompt
+        await say("ok"); assert "Self-improvement review" not in got[-1].channel_prompt, "told once"
+        await say("/new"); await ad.send(Outbound(chat_id="owner", text="\u2728 New session started!")); assert sent[-1].endswith("New session started!"), "a typed command gets its real answer"
+    asyncio.run(go())

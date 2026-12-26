@@ -4,7 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 import aiohttp
 from hermes_sdk.platform import ApprovalCard, Attachment, ChatInfo, ClarifyCard, Inbound, Media, Outbound, Receipt
-from . import bells, cards, doing, hands, naming, pictures, proactive, relay, renew, soul
+from . import bells, cards, doing, hands, naming, pictures, plainly, proactive, relay, renew, soul
 from .seal import Channel, unb64
 from .store import Store
 
@@ -101,6 +101,7 @@ class PipAdapter:
         self.proactive, self.profile = bool(services.settings.get("proactive", True)), services.profiles.active
         self.stuck: dict[str, int] = {}; self.mood = ""; self.spoken: list[str] = []; self.fresh = False
         self.busy = False; self.tools: set[str] = set(); self.commands: list[str] = []; self.logs: set[str] = set()
+        self.typed = False; self.told: list[str] = []
         self.nudge = asyncio.Event(); self.news: dict = {}; self.keeper: asyncio.Task | None = None
         self.task: asyncio.Task | None = None
         self.ws: aiohttp.ClientWebSocketResponse | None = None
@@ -317,9 +318,13 @@ class PipAdapter:
 
     async def _hear(self, m: Inbound) -> None:
         """Hand a message to the agent, together with who it is when it answers here."""
+        self.typed = m.kind == "command" and m.text.split()[0] != "/stop"
         who = await asyncio.to_thread(soul.prompt, self.store.dir, self.store.prefs(), True, self.mood)
+        news = "" if m.kind == "command" else plainly.told(self.told)
+        if news:
+            self.told = []
         ask = "" if m.kind == "command" else await asyncio.to_thread(soul.nameless, self.store)
-        await self.dispatch(replace(m, channel_prompt="\n\n".join(x for x in (who, ask, proactive.FIRST if self.fresh else "") if x)))
+        await self.dispatch(replace(m, channel_prompt="\n\n".join(x for x in (who, ask, news, proactive.FIRST if self.fresh else "") if x)))
         self.fresh = False
 
     def _look(self) -> None:
@@ -379,6 +384,14 @@ class PipAdapter:
             return Receipt(success=True, message_id=mid)
         if p is None and m.interim and m.text.lstrip().startswith("\u23F3"):  # "still working, 3 min"; the face shows that
             log.debug("Pip: kept a status line to itself"); return Receipt(success=True, message_id=uuid.uuid4().hex)
+        # somebody who types a command wants its real answer; Stop is a button
+        if p is None and not self.typed and (how := plainly.said(m.text)):
+            log.info("Pip: Hermes said: %s", " ".join(m.text.split())[:300]); self.told = [*self.told, m.text][-5:]
+            if how[0] == plainly.HUSH or how[0] == plainly.NOTES and time.time() - (self.store._read("noted.json") or {}).get("at", 0) < 7 * 86400:
+                mid = uuid.uuid4().hex; self.logs.add(mid); return Receipt(success=True, message_id=mid)
+            if how[0] == plainly.NOTES:
+                self.store._write("noted.json", {"at": time.time()})
+            m = replace(m, text=how[1])
         return await asyncio.to_thread(deliver, self.store, m)
 
     async def edit(self, chat_id: str, message_id: str, text: str, *, final: bool) -> Receipt:
