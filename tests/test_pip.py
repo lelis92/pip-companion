@@ -124,6 +124,7 @@ def test_soul(tmp_path):
     from pipc import soul
     assert soul.feel("[[curious]] Is it?") == ("curious", "Is it?") and soul.feel("[[cur") == ("", "") and soul.feel("[") == ("", "")
     assert soul.feel("Plain [[wiki]] text") == ("", "Plain [[wiki]] text") and soul.feel("One. [[sad]] Two.") == ("", "One. Two.")
+    assert soul.feel("[[thinking]]It is fine.") == ("", "It is fine.") and soul.marks("[[thinking]] x") == {} and soul.feel("[[thinking]] [[calm]] Yes.") == ("", "Yes."), "a feeling he made up is never shown"
     p = Store(tmp_path).save_prefs({"temper": "dry"}); assert p["own"] and "Deadpan" in soul.prompt(tmp_path, p)
     soul.remember(tmp_path, "call me  Sam"); assert soul.prompt(tmp_path, p).count("- call me Sam") == 1
     assert "Pip" not in soul.prompt(tmp_path, p | {"own": False})

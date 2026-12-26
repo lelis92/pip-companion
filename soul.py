@@ -72,6 +72,7 @@ FEELINGS = ("happy", "excited", "amused", "sly", "proud", "tender", "curious", "
 # The kinds of day the agent may name after the feeling. Only the word travels, encrypted like the rest; the phone keeps it for some hours and never shows it.
 DAYS = ("good news", "big day", "celebrating", "hard day", "tired")
 TAG = re.compile(r"\s*\[\[\s*(" + "|".join(FEELINGS) + r")\s*(?:[,;|/]\s*([a-z][a-z -]{0,30}?)\s*)?\]\]\s*", re.I)
+LEAD = re.compile(r"^\s*\[\[\s*[a-z]{3,14}\s*(?:[,;|/]\s*[a-z][a-z -]{0,30}?\s*)?\]\]\s*")  # a feeling that is not on the list, such as [[thinking]]: still a tag, so still never shown
 PARTIAL = re.compile(r"^\s*\[(\[[a-z ,;|/]*\]?)?$", re.I)
 DAY = ("If what they tell you, or what you already know, shows what kind of day they are having, add one of these after the feeling, with a comma: "
        + ", ".join(DAYS) + ". For example [[tender, hard day]] or [[excited, good news]]. Take it only from what they said or what you already know; never look anything up for it. Usually leave it out.")
@@ -189,4 +190,5 @@ def feel(text: str) -> tuple[str, str]:
     m = TAG.match(text)
     if m:
         return m.group(1).lower(), TAG.sub(" ", text[m.end():]).strip()
+    text = LEAD.sub("", text, count=1)
     return "", "" if PARTIAL.match(text) else TAG.sub(" ", text).strip() if TAG.search(text) else text
