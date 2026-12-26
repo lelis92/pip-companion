@@ -2,7 +2,9 @@
 import platform, plistlib, re, socket
 from pathlib import Path
 
-JUNK = re.compile(r"^(none|default string|not (specified|applicable|available)|to be filled.*|system (version|product name|name)|oem|unknown|invalid|[\d.\s-]*|(rev|version|ver)[\s.\d]*.*|[\w.-]{1,3})$", re.I)
+JUNK = re.compile(r"^(none|default string|not (specified|applicable|available)|to be filled.*|system (version|product name|name)|oem|unknown|invalid|[\d.\s-]*|(rev|version|ver)[\s.\d]*.*|[\w.-]{1,3}"
+                  r"|standard pc.*|kvm|bochs|qemu.*|virtual machine|vmware.*|virtualbox|hvm domu|google compute engine|amazon ec2|openstack.*|droplet)$", re.I)  # virtual machines say what they are, not whose
+BARE = re.compile(r"^([0-9a-f]{12}|[0-9a-f]{64}|localhost)$")  # a container's id, or no name at all
 
 
 def _read(path: str) -> str:
@@ -34,4 +36,6 @@ def _model() -> str:
 def computer(chosen: object = "", profile: str = "default") -> str:
     """A machine can hold several agents; any but the main one is named too."""
     name = (str(chosen or "").strip() or _model() or socket.gethostname())[:40]
+    if BARE.match(name):
+        return "your computer"
     return name if profile in ("", "default") else f"{name}, {profile}"[:60]
