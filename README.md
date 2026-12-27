@@ -26,7 +26,9 @@ For anything specific, just say it: "remind me on Friday", "every Monday, ask me
 
 ## Updating
 
-It updates itself through Hermes' own plugin updates, with the same security scan, a few times a day and never in the middle of an answer. An update that wants new powers waits for your yes in the app. `hermes plugins auto-update off` turns all of that off.
+It updates itself a few times a day, never in the middle of an answer, and only to versions the maintainer signed. It reads the signed release statement on the relay, has Hermes install exactly the commit it names, and checks every file against the statement before Hermes scans, prepares or loads any of it. Hermes' security scan still applies, and an update that wants new powers waits for your yes in the app. `hermes plugins auto-update off` turns all of that off.
+
+The add-on is held at its signed commit, so `hermes plugins update` says it is pinned. By hand, `hermes plugins install lelis92/pip-companion --force --ref <commit>` installs any commit you choose.
 
 ## Which AI
 

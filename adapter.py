@@ -4,7 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 import aiohttp
 from hermes_sdk.platform import ApprovalCard, Attachment, ChatInfo, ClarifyCard, Inbound, Media, Outbound, Receipt
-from . import bells, cards, doing, hands, naming, pictures, plainly, proactive, relay, renew, soul
+from . import bells, cards, doing, hands, naming, pictures, plainly, proactive, relay, renew, signed, soul
 from .seal import Channel, unb64
 from .store import Store
 
@@ -103,6 +103,7 @@ class PipAdapter:
         self.busy = False; self.tools: set[str] = set(); self.commands: list[str] = []; self.logs: set[str] = set()
         self.typed = False; self.told: list[str] = []
         self.nudge = asyncio.Event(); self.news: dict = {}; self.keeper: asyncio.Task | None = None
+        self.offer: dict = {}; self.said = ""  # the signed statement waiting for a yes; the last update trouble written to the log
         self.task: asyncio.Task | None = None
         self.ws: aiohttp.ClientWebSocketResponse | None = None
         self.ch: Channel | None = None
@@ -117,6 +118,16 @@ class PipAdapter:
 
     async def disconnect(self) -> None:
         LIVE.discard(self)
+        # Hermes gives us this clean shutdown/reload moment. Do not guess sleep or shutdown.
+        if self.ws and not self.ws.closed and self.ch:
+            try:
+                mid = uuid.uuid4().hex
+                body = {"k": "bye", "why": "stop", "at": int(time.time() * 1000)}
+                await asyncio.wait_for(self.ws.send_json({"t": "put", "id": mid, "c": self.ch.seal(mid, body)}), 1)
+                await asyncio.sleep(.1)
+                await asyncio.wait_for(self.ws.close(code=1001, message=b"going away"), 1)
+            except Exception:
+                pass  # shutting down must not depend on the network
         for t in (self.task, self.keeper):
             if t:
                 t.cancel(); await asyncio.gather(t, return_exceptions=True)
@@ -149,21 +160,37 @@ class PipAdapter:
             self.nudge.clear(); wait = 6 * 3600.0; dev = self.store.device()
             if not dev:
                 continue
-            try:
-                async with aiohttp.ClientSession(trust_env=True) as s, s.get(dev["relay"] + "/halves.json", timeout=aiohttp.ClientTimeout(total=20)) as r:
-                    there = str((await r.json(content_type=None)).get("hermes", "0")) if r.status == 200 else "0"
-            except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, AttributeError):
+            blob = await asyncio.to_thread(signed.get, dev["relay"].rstrip("/") + signed.PATH[renew.HALF])
+            if blob is None:
                 wait = 1800.0; continue
-            if not renew.newer(there) or self.news.get("new") == there:
+            try:
+                st = await asyncio.to_thread(renew.check, blob, self.store.dir / "signed.json")
+                if not await asyncio.to_thread(renew.wanted, st):
+                    continue
+            except signed.Refused as e:  # nobody signed it, it is an old one again, or it came cut off: this version stays
+                self._trouble("", str(e)); continue
+            there = st["version"]
+            if self.news.get("new") == there:
                 continue
             while self.busy:
                 await asyncio.sleep(5)
-            how, what = await asyncio.to_thread(renew.apply)
-            log.info("Pip: update to %s: %s", there, how)
+            how, what = await asyncio.to_thread(renew.apply, st)
             if how in ("asks", "look"):
-                self.news = {"new": there, "how": how, "what": what}; await asyncio.to_thread(self._tell, self._half())
-            elif how in ("later", "failed"):
+                log.info("Pip: update to %s: %s", there, how)
+                self.offer = st; self.news = {"new": there, "how": how, "what": what}; await asyncio.to_thread(self._tell, self._half())
+            elif how in ("refused", "failed"):
+                self._trouble(there, what); wait = 1800.0 if how == "failed" and not self.said.endswith(" again") else 6 * 3600.0
+            elif how == "later":
                 wait = 1800.0
+            elif how != "off":
+                self.said = ""; log.info("Pip: update to %s: %s", there, how)
+
+    def _trouble(self, version: str, why: str) -> None:
+        """One calm line in the log when updating meets something new; the same trouble again is not written again."""
+        if why and why != self.said.removesuffix(" again"):
+            log.warning("Pip: an update%s was not taken: %s. This version stays.", f" to {version}" if version else "", why); self.said = why
+        elif why:
+            self.said = why + " again"
 
     async def _run(self) -> None:
         if self.proactive and self.store.device():
@@ -283,7 +310,8 @@ class PipAdapter:
                 await self._hear(Inbound(chat_id=CHAT, user_id=USER, text=proactive.met(name or soul.called(self.store.dir), wants, bool(b.get("shy"))), message_id=mid, user_name="Owner", media=(), kind="text"))
         elif kind == "half":
             if b.get("yes") and self.news.get("how") == "asks" and b["yes"] == self.news.get("new"):
-                self.news = {}; how, _ = await asyncio.to_thread(renew.apply, True); log.info("Pip: agreed update: %s", how)
+                self.news = {}; offer = self.offer if self.offer.get("version") == b["yes"] else None  # the very statement that asked
+                how, _ = (await asyncio.to_thread(renew.apply, offer, True)) if offer else ("failed", ""); log.info("Pip: agreed update: %s", how)
                 if how not in ("done", "same"):
                     self.news = {"new": b["yes"], "how": "look", "what": ""}
             elif b.get("go"):

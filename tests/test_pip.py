@@ -99,6 +99,25 @@ def test_everything(monkeypatch):
     asyncio.run(flow(monkeypatch))
 
 
+def test_clean_shutdown_says_bye(tmp_path):
+    async def go():
+        sent = []; closed = []
+        class Socket:
+            closed = False
+            async def send_json(self, body): sent.append(body)
+            async def close(self, **kw): closed.append(kw)
+        class Channel:
+            def seal(self, mid, body):
+                assert body["k"] == "bye" and body["why"] == "stop" and body["at"] > 0
+                return "sealed"
+        ad = PipAdapter(types.SimpleNamespace(data_dir=tmp_path, settings=types.SimpleNamespace(get=lambda *a: False), profiles=types.SimpleNamespace(active="default")))
+        ad.ws = Socket(); ad.ch = Channel()
+        await ad.disconnect()
+        assert sent[0]["t"] == "put" and sent[0]["c"] == "sealed"
+        assert closed[0]["code"] == 1001 and ad.ws is None
+    asyncio.run(go())
+
+
 def test_cards():
     from pipc import cards
     for kind, (pic, layout, motion) in cards.KINDS.items():
@@ -318,10 +337,10 @@ def test_updates_wait_for_a_yes(tmp_path, monkeypatch):
     from pipc import adapter, renew
     assert renew.newer("0.10.0", "0.9.9") and not renew.newer("0.9.0", "0.9.0") and not renew.newer("0", "0.1") and renew.VERSION != "0"
     sv = types.SimpleNamespace(data_dir=tmp_path, settings=types.SimpleNamespace(get=lambda k, d=None: False), profiles=types.SimpleNamespace(active="default"))
-    ad = PipAdapter(sv); told, did = [], []; monkeypatch.setattr(ad, "_tell", lambda b, push=False: told.append(b)); monkeypatch.setattr(renew, "apply", lambda yes=False: did.append(yes) or ("done", ""))
+    ad = PipAdapter(sv); told, did = [], []; monkeypatch.setattr(ad, "_tell", lambda b, push=False: told.append(b)); monkeypatch.setattr(renew, "apply", lambda st, yes=False: did.append(yes) or ("done", ""))
     async def go():
         await ad._take("a", {"k": "half", "yes": "9.9"}); assert not did
-        ad.news = {"new": "9.9", "how": "asks", "what": "tools: x"}; await ad._take("b", {"k": "half", "yes": "9.8"}); assert not did and told[-2]["what"] == "tools: x"
+        ad.news = {"new": "9.9", "how": "asks", "what": "tools: x"}; ad.offer = {"version": "9.9"}; await ad._take("b", {"k": "half", "yes": "9.8"}); assert not did and told[-2]["what"] == "tools: x"
         await ad._take("c", {"k": "half", "yes": "9.9"}); assert did == [True] and "how" not in told[-2]
     asyncio.run(go())
 
