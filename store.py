@@ -1,7 +1,7 @@
 """The paired phone and any open invitation, kept in the plugin's own folder and readable by the owner only."""
 import json, os, time
 from pathlib import Path
-from .soul import TEMPERS
+from .soul import RENAMED, TEMPERS, temper
 
 INVITE_SECONDS = 15 * 60
 
@@ -48,7 +48,8 @@ class Store:
 
     def prefs(self) -> dict:
         """What the owner chose on the phone: who Pip is, how often it writes first, and when it should not."""
-        return {"reach": "normal", "quiet": True, "from": 22, "to": 8, "own": True, "temper": "pip"} | (self._read("prefs.json") or {})
+        p = {"reach": "normal", "quiet": True, "from": 22, "to": 8, "own": True, "temper": "pip"} | (self._read("prefs.json") or {})
+        return p | {"temper": temper(p.get("temper"))}  # a saved Grumpy is Dry now
 
     def save_prefs(self, p: dict) -> dict:
         new = self.prefs()
@@ -57,8 +58,8 @@ class Store:
         for k in ("quiet", "own"):
             if isinstance(p.get(k), bool):
                 new[k] = p[k]
-        if p.get("temper") in TEMPERS:
-            new["temper"] = p["temper"]
+        if p.get("temper") in TEMPERS or p.get("temper") in RENAMED:  # an older phone may still choose Grumpy
+            new["temper"] = temper(p["temper"])
         for k in ("from", "to"):
             if isinstance(p.get(k), int) and 0 <= p[k] <= 23:
                 new[k] = p[k]

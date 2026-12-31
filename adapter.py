@@ -99,7 +99,7 @@ class PipAdapter:
         # Hermes can reload the add-on and keep this connection. Its services then refuse every call, so what is needed later is read now.
         self.store.name = str(services.settings.get("name", "") or "")
         self.proactive, self.profile = bool(services.settings.get("proactive", True)), services.profiles.active
-        self.stuck: dict[str, int] = {}; self.mood = ""; self.spoken: list[str] = []; self.fresh = False
+        self.stuck: dict[str, int] = {}; self.mood = ""; self.life = ""; self.spoken: list[str] = []; self.fresh = False
         self.busy = False; self.tools: set[str] = set(); self.commands: list[str] = []; self.logs: set[str] = set()
         self.typed = False; self.told: list[str] = []
         self.nudge = asyncio.Event(); self.news: dict = {}; self.keeper: asyncio.Task | None = None
@@ -335,7 +335,7 @@ class PipAdapter:
             lines.append("The card said:\n" + "\n".join("> " + x for x in card.splitlines()))
             await self._hear(Inbound(chat_id=CHAT, user_id=USER, text="\n".join(lines), message_id=mid, user_name="Owner", media=(), kind="text"))
         elif kind == "say":
-            self.mood = str(b.get("feel", ""))
+            self.mood = str(b.get("feel", "")); self.life = str(b.get("life", ""))[:700]
             files = tuple(a for f in b.get("files", [])[:10] if (a := self._file(f)))
             voice = bool(files) and all(a.mime_type.startswith("audio/") for a in files)
             if voice and self.store.app() >= 12:
@@ -347,7 +347,7 @@ class PipAdapter:
     async def _hear(self, m: Inbound) -> None:
         """Hand a message to the agent, together with who it is when it answers here."""
         self.typed = m.kind == "command" and m.text.split()[0] != "/stop"
-        who = await asyncio.to_thread(soul.prompt, self.store.dir, self.store.prefs(), True, self.mood)
+        who = await asyncio.to_thread(soul.prompt, self.store.dir, self.store.prefs(), True, self.mood, self.life); self.life = ""
         news = "" if m.kind == "command" else plainly.told(self.told)
         if news:
             self.told = []
